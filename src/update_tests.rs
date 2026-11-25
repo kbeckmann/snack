@@ -11111,3 +11111,104 @@ fn never_attempted_queued_sends_replay_without_an_archive_lookup() {
     assert!(delivery_check(&commands).is_none());
     assert!(commands.iter().any(|command| matches!(command, xmpp::XmppCommand::SendDirectMessage { id: sent, .. } if *sent == id)));
 }
+
+// Per-frame cost of the chat view. Run with:
+//   cargo test --release frame_cost -- --ignored --nocapture
+#[test]
+#[ignore]
+fn frame_cost() {
+    use iced::advanced::Renderer as _;
+    let body = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor https://example.invalid/x";
+    for n in [50usize, 300, 1500] {
+        let bodies: Vec<String> = (0..n).map(|i| format!("{i} {body}")).collect();
+        let refs: Vec<&str> = bodies.iter().map(String::as_str).collect();
+        let mut s = Snack::test_state();
+        s.state = crate::AppState::Connected;
+        s.connected_jid = Some("me@example/res".into());
+        s.chats.push(chat("alice@example", &refs));
+        s.active = Some(Selection::Chat(0));
+        s.sync_body_editors();
+        let mut r = renderer();
+        let size = iced::Size::new(1200.0, 900.0);
+        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, size);
+        let mut widget = s.view();
+        let mut tree = Tree::new(&widget);
+        let t = std::time::Instant::now();
+        widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
+        eprintln!("n={n}: cold first layout {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
+        let t = std::time::Instant::now();
+        for w in 0..10 {
+            let sz = iced::Size::new(1200.0 - w as f32 * 7.0, 900.0);
+            widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(sz, sz));
+        }
+        eprintln!("n={n}: resize layout {:.2} ms/frame", t.elapsed().as_secs_f64() * 100.0);
+        widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
+        {
+            struct Count(usize, usize);
+            impl iced::advanced::widget::Operation for Count {
+                fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) { operate(self); }
+                fn text(&mut self, _id: Option<&iced::widget::Id>, _b: iced::Rectangle, _t: &str) { self.0 += 1; }
+                fn text_input(&mut self, _id: Option<&iced::widget::Id>, _b: iced::Rectangle, _s: &mut dyn iced::advanced::widget::operation::TextInput) { self.1 += 1; }
+            }
+            let node = widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
+            let mut c = Count(0, 0);
+            widget.as_widget_mut().operate(&mut tree, Layout::new(&node), &r, &mut c);
+            eprintln!("n={n}: text nodes {} inputs {} body_editors {}", c.0, c.1, s.body_editors.len());
+        }
+        drop(widget);
+        let frames = 20;
+        let (mut tv, mut tl, mut td, mut tu) = (0.0, 0.0, 0.0, 0.0);
+        for f in 0..frames {
+            let t = std::time::Instant::now();
+            let mut widget = s.view();
+            tree.diff(widget.as_widget());
+            tv += t.elapsed().as_secs_f64();
+            let t = std::time::Instant::now();
+            let node = widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
+            tl += t.elapsed().as_secs_f64();
+            let t = std::time::Instant::now();
+            let cursor = iced::mouse::Cursor::Available(iced::Point::new(300.0, 10.0 + f as f32));
+            let mut messages = Vec::new();
+            widget.as_widget_mut().update(&mut tree, &iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: cursor.position().unwrap() }),
+                Layout::new(&node), cursor, &r, &mut iced::advanced::clipboard::Null, &mut iced::advanced::Shell::new(&mut messages), &bounds);
+            tu += t.elapsed().as_secs_f64();
+            let t = std::time::Instant::now();
+            widget.as_widget().draw(&tree, &mut r, &iced::Theme::Dark, &iced::advanced::renderer::Style::default(), Layout::new(&node), cursor, &bounds);
+            r.reset(bounds);
+            td += t.elapsed().as_secs_f64();
+        }
+        let ms = |x: f64| x * 1000.0 / frames as f64;
+        eprintln!("n={n:5}: view+diff {:7.2} ms  layout {:7.2} ms  mouse-move {:7.2} ms  draw {:7.2} ms  total {:7.2} ms/frame",
+            ms(tv), ms(tl), ms(tu), ms(td), ms(tv + tl + tu + td));
+    }
+}
+
+// Cost of receiving live room messages with an on-disk history. Run with:
+//   cargo test --release incoming_cost -- --ignored --nocapture
+#[test]
+#[ignore]
+fn incoming_cost() {
+    let dir = std::env::temp_dir().join(format!("snack-bench-{}", uuid::Uuid::new_v4()));
+    let mut s = state();
+    s.state = AppState::Connected;
+    s.connected_jid = Some("me@example/device".into());
+    s.history = Some(History::open(&dir.join("history.sqlite")).unwrap());
+    let _ = confirm_room_entry(&mut s, xmpp::XmppEvent::RoomJoined { room: "room@example".into(), own_nick: "me".into(), members: Vec::new() });
+    let _ = s.update(Message::SelectRoom("room@example".into()));
+    let n = 300;
+    let cpu = || { let mut u: libc_rusage = unsafe { std::mem::zeroed() }; unsafe { getrusage(0, &mut u) }; (u.ru_utime.tv_sec as f64 + u.ru_utime.tv_usec as f64 / 1e6) + (u.ru_stime.tv_sec as f64 + u.ru_stime.tv_usec as f64 / 1e6) };
+    let (c0, t0) = (cpu(), std::time::Instant::now());
+    for i in 0..n {
+        let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::RoomMessage {
+            room: "room@example".into(), nick: format!("user{}", i % 7), body: format!("message number {i} with some ordinary chat text"),
+            timestamp: chrono::Utc::now(), delayed: false, stanza_id: Some(format!("sid-{i}")), origin_id: None,
+        }));
+    }
+    let (wall, c) = (t0.elapsed().as_secs_f64(), cpu() - c0);
+    eprintln!("incoming: {n} room messages: wall {:.2} ms/msg, cpu {:.2} ms/msg", wall * 1000.0 / n as f64, c * 1000.0 / n as f64);
+    drop(s);
+    let _ = std::fs::remove_dir_all(dir);
+}
+#[repr(C)] struct Timeval { tv_sec: i64, tv_usec: i32 }
+#[repr(C)] struct libc_rusage { ru_utime: Timeval, ru_stime: Timeval, _rest: [i64; 14] }
+unsafe extern "C" { fn getrusage(who: i32, usage: *mut libc_rusage) -> i32; }
