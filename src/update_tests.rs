@@ -11212,3 +11212,200 @@ fn incoming_cost() {
 #[repr(C)] struct Timeval { tv_sec: i64, tv_usec: i32 }
 #[repr(C)] struct libc_rusage { ru_utime: Timeval, ru_stime: Timeval, _rest: [i64; 14] }
 unsafe extern "C" { fn getrusage(who: i32, usage: *mut libc_rusage) -> i32; }
+
+// Cost of typing and sending one message in a busy room, including the view
+// rebuild and layout iced performs after every update. Run with:
+//   cargo test --release send_cost -- --ignored --nocapture
+#[test]
+#[ignore]
+fn send_cost() {
+    let dir = std::env::temp_dir().join(format!("snack-bench-{}", uuid::Uuid::new_v4()));
+    let mut s = state();
+    s.state = AppState::Connected;
+    s.connected_jid = Some("me@example/device".into());
+    s.history = Some(History::open(&dir.join("history.sqlite")).unwrap());
+    let _ = confirm_room_entry(&mut s, xmpp::XmppEvent::RoomJoined { room: "room@example".into(), own_nick: "me".into(), members: Vec::new() });
+    let _ = s.update(Message::SelectRoom("room@example".into()));
+    for i in 0..300 {
+        let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::RoomMessage {
+            room: "room@example".into(), nick: format!("user{}", i % 7), body: format!("message number {i} with some ordinary chat text"),
+            timestamp: chrono::Utc::now(), delayed: false, stanza_id: Some(format!("sid-{i}")), origin_id: None,
+        }));
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::channel(100);
+    s.xmpp_cmd_tx = Some(tx);
+    let r = renderer();
+    let size = iced::Size::new(1200.0, 900.0);
+    let mut tree = { let w = s.view(); Tree::new(&w) };
+    let frame = |s: &Snack, tree: &mut Tree| {
+        let mut w = s.view();
+        tree.diff(w.as_widget());
+        w.as_widget_mut().layout(tree, &r, &layout::Limits::new(size, size));
+    };
+    frame(&s, &mut tree);
+    let cpu = || { let mut u: libc_rusage = unsafe { std::mem::zeroed() }; unsafe { getrusage(0, &mut u) }; (u.ru_utime.tv_sec as f64 + u.ru_utime.tv_usec as f64 / 1e6) + (u.ru_stime.tv_sec as f64 + u.ru_stime.tv_usec as f64 / 1e6) };
+    let text = "sounds good, I'll push the branch tonight";
+    let phase = |name: &str, s: &mut Snack, tree: &mut Tree, f: &mut dyn FnMut(&mut Snack)| {
+        let (c0, t0) = (cpu(), std::time::Instant::now());
+        f(s);
+        let (c1, t1) = (cpu(), std::time::Instant::now());
+        frame(s, tree);
+        eprintln!("{name:28} update cpu {:7.2} ms wall {:7.2} ms | view+layout cpu {:6.2} ms",
+            (c1 - c0) * 1e3, (t1 - t0).as_secs_f64() * 1e3, (cpu() - c1) * 1e3);
+    };
+    let (c0, t0) = (cpu(), std::time::Instant::now());
+    for ch in text.chars() {
+        let _ = s.update(Message::InputAction(text_editor::Action::Edit(text_editor::Edit::Insert(ch))));
+        frame(&s, &mut tree);
+    }
+    eprintln!("typing {} chars                update+frame cpu {:7.2} ms total, wall {:7.2} ms", text.len(), (cpu() - c0) * 1e3, t0.elapsed().as_secs_f64() * 1e3);
+    phase("SendMessage", &mut s, &mut tree, &mut |s| { let _ = s.update(Message::SendMessage); });
+    let origin = match rx.try_recv().map(|c| c.into_inner()) {
+        Ok(xmpp::XmppCommand::SendRoomMessage { origin_id, .. }) => origin_id,
+        other => panic!("expected a room send, got {:?}", other.is_ok()),
+    };
+    phase("room echo", &mut s, &mut tree, &mut |s| { let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::RoomMessage {
+        room: "room@example".into(), nick: "me".into(), body: text.into(), timestamp: chrono::Utc::now(),
+        delayed: false, stanza_id: Some("echo".into()), origin_id: origin.clone() })); });
+    drop(s);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// Full frames through the real wgpu (Metal) renderer, offscreen. Run with:
+//   cargo test --release gpu_frame_cost -- --ignored --nocapture
+#[test]
+#[ignore]
+fn gpu_frame_cost() {
+    use iced::advanced::renderer::Headless;
+    use iced::advanced::Renderer as _;
+    let cpu = || { let mut u: libc_rusage = unsafe { std::mem::zeroed() }; unsafe { getrusage(0, &mut u) }; (u.ru_utime.tv_sec as f64 + u.ru_utime.tv_usec as f64 / 1e6) + (u.ru_stime.tv_sec as f64 + u.ru_stime.tv_usec as f64 / 1e6) };
+    let mut r = tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(<iced::Renderer as Headless>::new(iced::Font::DEFAULT, iced::Pixels(14.0), Some("wgpu"))).expect("wgpu renderer");
+    eprintln!("renderer: {}", r.name());
+    let body = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor";
+    for n in [50usize, 300, 1500] {
+        let bodies: Vec<String> = (0..n).map(|i| format!("{i} {body}")).collect();
+        let refs: Vec<&str> = bodies.iter().map(String::as_str).collect();
+        let mut s = Snack::test_state();
+        s.state = AppState::Connected;
+        s.connected_jid = Some("me@example/res".into());
+        s.chats.push(chat("alice@example", &refs));
+        s.active = Some(Selection::Chat(0));
+        s.sync_body_editors();
+        let (w, h) = (1200u32, 900u32);
+        let size = iced::Size::new(w as f32, h as f32);
+        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, size);
+        let mut tree = { let w = s.view(); Tree::new(&w) };
+        let frame = |s: &mut Snack, tree: &mut Tree, r: &mut iced::Renderer, typed: Option<char>| {
+            if let Some(ch) = typed { let _ = s.update(Message::InputAction(text_editor::Action::Edit(text_editor::Edit::Insert(ch)))); }
+            let mut widget = s.view();
+            tree.diff(widget.as_widget());
+            let node = widget.as_widget_mut().layout(tree, r, &layout::Limits::new(size, size));
+            r.reset(bounds);
+            widget.as_widget().draw(tree, r, &iced::Theme::Dark, &iced::advanced::renderer::Style::default(), Layout::new(&node), iced::mouse::Cursor::Unavailable, &bounds);
+            let _ = r.screenshot(iced::Size::new(w, h), 2.0, iced::Color::BLACK);
+        };
+        let c = cpu(); let t = std::time::Instant::now();
+        frame(&mut s, &mut tree, &mut r, None);
+        let first = ((cpu() - c) * 1e3, t.elapsed().as_secs_f64() * 1e3);
+        let frames = 20;
+        let c = cpu(); let t = std::time::Instant::now();
+        for i in 0..frames { frame(&mut s, &mut tree, &mut r, Some((b'a' + (i % 26) as u8) as char)); }
+        eprintln!("n={n:5}: first frame cpu {:7.1} ms wall {:7.1} ms | typing frame cpu {:6.2} ms wall {:6.2} ms",
+            first.0, first.1, (cpu() - c) * 1e3 / frames as f64, t.elapsed().as_secs_f64() * 1e3 / frames as f64);
+    }
+}
+
+// Which redraws does an idle Snack window ask for? Run with:
+//   cargo test --release idle_redraw_requests -- --ignored --nocapture
+#[test]
+#[ignore]
+fn idle_redraw_requests() {
+    let mut s = state();
+    s.state = AppState::Connected;
+    s.connected_jid = Some("me@example/device".into());
+    s.history = Some(History::open_in_memory());
+    let _ = confirm_room_entry(&mut s, xmpp::XmppEvent::RoomJoined { room: "room@example".into(), own_nick: "me".into(), members: Vec::new() });
+    let _ = s.update(Message::SelectRoom("room@example".into()));
+    for i in 0..300 {
+        let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::RoomMessage {
+            room: "room@example".into(), nick: format!("user{}", i % 7), body: format!("message number {i}"),
+            timestamp: chrono::Utc::now(), delayed: false, stanza_id: Some(format!("sid-{i}")), origin_id: None,
+        }));
+    }
+    let r = renderer();
+    let size = iced::Size::new(1200.0, 900.0);
+    let bounds = iced::Rectangle::new(iced::Point::ORIGIN, size);
+    let mut tree = { let w = s.view(); Tree::new(&w) };
+    let describe = |r: iced::window::RedrawRequest| match r {
+        iced::window::RedrawRequest::NextFrame => "NextFrame".to_string(),
+        iced::window::RedrawRequest::At(at) => format!("At(+{:.0} ms)", at.saturating_duration_since(std::time::Instant::now()).as_secs_f64() * 1e3),
+        iced::window::RedrawRequest::Wait => "Wait".to_string(),
+    };
+    for focused in [false, true] {
+        for i in 0..4 {
+            let mut w = s.view();
+            tree.diff(w.as_widget());
+            let node = w.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
+            if focused && i == 0 {
+                let mut focus = iced::advanced::widget::operation::focusable::focus(iced::widget::Id::new(crate::MESSAGE_INPUT_ID));
+                w.as_widget_mut().operate(&mut tree, Layout::new(&node), &r, &mut focus);
+            }
+            let mut messages = Vec::new();
+            let mut shell = iced::advanced::Shell::new(&mut messages);
+            w.as_widget_mut().update(&mut tree, &iced::Event::Window(iced::window::Event::RedrawRequested(std::time::Instant::now())),
+                Layout::new(&node), iced::mouse::Cursor::Available(iced::Point::new(600.0, 450.0)), &r,
+                &mut iced::advanced::clipboard::Null, &mut shell, &bounds);
+            eprintln!("composer focused={focused} frame {i}: next redraw {}", describe(shell.redraw_request()));
+        }
+    }
+}
+
+// Cold and warm frames over real history, through the real wgpu renderer and
+// system font fallback. Prints timings only. Run with:
+//   SNACK_BENCH_DB=/path/to/history.sqlite cargo test --release real_history_frames -- --ignored --nocapture
+#[test]
+#[ignore]
+fn real_history_frames() {
+    use iced::advanced::renderer::Headless;
+    use iced::advanced::Renderer as _;
+    let Some(path) = std::env::var_os("SNACK_BENCH_DB") else { return; };
+    let history = History::open(std::path::Path::new(&path)).unwrap();
+    let listing = rusqlite::Connection::open_with_flags(std::path::Path::new(&path), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let mut conversations: Vec<String> = listing.prepare("SELECT conversation FROM messages GROUP BY conversation ORDER BY max(ts) DESC")
+        .unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
+    conversations.truncate(8);
+    let cpu = || { let mut u: libc_rusage = unsafe { std::mem::zeroed() }; unsafe { getrusage(0, &mut u) }; (u.ru_utime.tv_sec as f64 + u.ru_utime.tv_usec as f64 / 1e6) + (u.ru_stime.tv_sec as f64 + u.ru_stime.tv_usec as f64 / 1e6) };
+    let mut r = tokio::runtime::Builder::new_current_thread().build().unwrap()
+        .block_on(<iced::Renderer as Headless>::new(iced::Font::DEFAULT, iced::Pixels(14.0), Some("wgpu"))).expect("wgpu renderer");
+    for (index, conversation) in conversations.iter().enumerate() {
+        let stored = history.load_tail(conversation, crate::room::backlog::LIVE_TAIL_CAP).unwrap();
+        let non_ascii = stored.iter().filter(|m| !m.body.is_ascii()).count();
+        let mut s = Snack::test_state();
+        s.state = AppState::Connected;
+        s.connected_jid = Some("me@example/res".into());
+        let mut c = chat(conversation, &[]);
+        c.messages = stored.iter().map(|m| room::message::Message::Chat { id: m.id, from: m.sender.clone(), body: m.body.clone(),
+            received: m.received, status: ChatStatus::Confirmed }).collect();
+        s.chats.push(c);
+        s.active = Some(Selection::Chat(0));
+        let size = iced::Size::new(1200.0, 900.0);
+        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, size);
+        let mut tree = { let w = s.view(); Tree::new(&w) };
+        let frame = |s: &Snack, tree: &mut Tree, r: &mut iced::Renderer| {
+            let mut widget = s.view();
+            tree.diff(widget.as_widget());
+            let node = widget.as_widget_mut().layout(tree, r, &layout::Limits::new(size, size));
+            r.reset(bounds);
+            widget.as_widget().draw(tree, r, &iced::Theme::Dark, &iced::advanced::renderer::Style::default(), Layout::new(&node), iced::mouse::Cursor::Unavailable, &bounds);
+            let _ = r.screenshot(iced::Size::new(1200, 900), 2.0, iced::Color::BLACK);
+        };
+        let (c0, t0) = (cpu(), std::time::Instant::now());
+        s.sync_body_editors();
+        frame(&s, &mut tree, &mut r);
+        let cold = ((cpu() - c0) * 1e3, t0.elapsed().as_secs_f64() * 1e3);
+        let (c0, t0) = (cpu(), std::time::Instant::now());
+        for _ in 0..10 { frame(&s, &mut tree, &mut r); }
+        eprintln!("conversation #{index}: {:3} msgs ({:3} non-ascii) cold switch cpu {:8.1} ms wall {:8.1} ms | warm frame cpu {:6.2} ms wall {:6.2} ms",
+            stored.len(), non_ascii, cold.0, cold.1, (cpu() - c0) * 100.0, t0.elapsed().as_secs_f64() * 100.0);
+    }
+}
