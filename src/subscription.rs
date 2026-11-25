@@ -18,7 +18,9 @@ impl Snack
         let window_close = iced::window::close_requests().map(Message::WindowCloseRequested);
         let activation = iced::Subscription::run(crate::instance::activation_events);
 
-        let command_retry = if self.xmpp_pending_commands.is_empty() {
+        // Without a sender nothing can drain the queue (a new sender starts with
+        // it cleared), so polling would only rebuild the UI 40 times a second.
+        let command_retry = if self.xmpp_pending_commands.is_empty() || self.xmpp_cmd_tx.is_none() {
             iced::Subscription::none()
         } else {
             iced::time::every(std::time::Duration::from_millis(25))
