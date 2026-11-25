@@ -11192,7 +11192,7 @@ fn incoming_cost() {
     let mut s = state();
     s.state = AppState::Connected;
     s.connected_jid = Some("me@example/device".into());
-    s.history = Some(History::open(&dir.join("history.sqlite")).unwrap());
+    s.history = Some(History::open(&bench_db(&dir)).unwrap());
     let _ = confirm_room_entry(&mut s, xmpp::XmppEvent::RoomJoined { room: "room@example".into(), own_nick: "me".into(), members: Vec::new() });
     let _ = s.update(Message::SelectRoom("room@example".into()));
     let n = 300;
@@ -11223,7 +11223,7 @@ fn send_cost() {
     let mut s = state();
     s.state = AppState::Connected;
     s.connected_jid = Some("me@example/device".into());
-    s.history = Some(History::open(&dir.join("history.sqlite")).unwrap());
+    s.history = Some(History::open(&bench_db(&dir)).unwrap());
     let _ = confirm_room_entry(&mut s, xmpp::XmppEvent::RoomJoined { room: "room@example".into(), own_nick: "me".into(), members: Vec::new() });
     let _ = s.update(Message::SelectRoom("room@example".into()));
     for i in 0..300 {
@@ -11405,7 +11405,36 @@ fn real_history_frames() {
         let cold = ((cpu() - c0) * 1e3, t0.elapsed().as_secs_f64() * 1e3);
         let (c0, t0) = (cpu(), std::time::Instant::now());
         for _ in 0..10 { frame(&s, &mut tree, &mut r); }
+        let (c1, t1) = (cpu(), std::time::Instant::now());
+        let resize_frames = 30;
+        for step in 0..resize_frames {
+            let width = 1200.0 - 10.0 * step as f32;
+            let size = iced::Size::new(width, 900.0);
+            let bounds = iced::Rectangle::new(iced::Point::ORIGIN, size);
+            let mut widget = s.view();
+            tree.diff(widget.as_widget());
+            let node = widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
+            r.reset(bounds);
+            widget.as_widget().draw(&tree, &mut r, &iced::Theme::Dark, &iced::advanced::renderer::Style::default(), Layout::new(&node), iced::mouse::Cursor::Unavailable, &bounds);
+            let _ = r.screenshot(iced::Size::new(width as u32, 900), 2.0, iced::Color::BLACK);
+        }
+        eprintln!("conversation #{index}: live resize frame cpu {:7.2} ms wall {:7.2} ms",
+            (cpu() - c1) * 1e3 / resize_frames as f64, t1.elapsed().as_secs_f64() * 1e3 / resize_frames as f64);
         eprintln!("conversation #{index}: {:3} msgs ({:3} non-ascii) cold switch cpu {:8.1} ms wall {:8.1} ms | warm frame cpu {:6.2} ms wall {:6.2} ms",
             stored.len(), non_ascii, cold.0, cold.1, (cpu() - c0) * 100.0, t0.elapsed().as_secs_f64() * 100.0);
     }
+}
+
+// Benchmarks use a fresh DB, or a copy of SNACK_BENCH_DB when set.
+fn bench_db(dir: &std::path::Path) -> std::path::PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
+    let target = dir.join("history.sqlite");
+    if let Some(source) = std::env::var_os("SNACK_BENCH_DB") {
+        let source = std::path::PathBuf::from(source);
+        for suffix in ["", "-wal", "-shm"] {
+            let from = std::path::PathBuf::from(format!("{}{suffix}", source.display()));
+            if from.exists() { std::fs::copy(&from, format!("{}{suffix}", target.display())).unwrap(); }
+        }
+    }
+    target
 }
