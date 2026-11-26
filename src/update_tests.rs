@@ -11421,7 +11421,7 @@ fn real_history_frames() {
         eprintln!("conversation #{index}: live resize frame cpu {:7.2} ms wall {:7.2} ms",
             (cpu() - c1) * 1e3 / resize_frames as f64, t1.elapsed().as_secs_f64() * 1e3 / resize_frames as f64);
         eprintln!("conversation #{index}: {:3} msgs ({:3} non-ascii) cold switch cpu {:8.1} ms wall {:8.1} ms | warm frame cpu {:6.2} ms wall {:6.2} ms",
-            stored.len(), non_ascii, cold.0, cold.1, (cpu() - c0) * 100.0, t0.elapsed().as_secs_f64() * 100.0);
+            stored.len(), non_ascii, cold.0, cold.1, (c1 - c0) * 100.0, (t1 - t0).as_secs_f64() * 100.0);
     }
 }
 
