@@ -284,10 +284,17 @@ where
                                 use winit::event_loop::ControlFlow;
 
                                 match (event_loop.control_flow(), flow) {
+                                    // Keep an earlier deadline only while it is
+                                    // still ahead. A passed one makes winit's
+                                    // macOS waker fire continuously; keeping it
+                                    // over every later request (e.g. a cursor
+                                    // blink pushed back by each keystroke) spun
+                                    // the main thread at 100% CPU.
                                     (
                                         ControlFlow::WaitUntil(current),
                                         ControlFlow::WaitUntil(new),
-                                    ) if current < new => {}
+                                    ) if current < new
+                                        && current > Instant::now() => {}
                                     (
                                         ControlFlow::WaitUntil(target),
                                         ControlFlow::Wait,

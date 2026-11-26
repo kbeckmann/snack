@@ -7,6 +7,10 @@
 - Archive SHA-256: `8b7dbedc47562d1de3b9707d939f678b88c382004b7ab5a18f7a7dd723162d75`
 - License: MIT (see the iced repository).
 
+Local changes:
+
+- `src/lib.rs`: an earlier `WaitUntil` deadline is kept over a later one only while it has not passed. Keeping a passed deadline made winit's macOS waker fire continuously and spun the main thread while typing.
+
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
 - Release: https://crates.io/crates/libxmpp/0.3.1
