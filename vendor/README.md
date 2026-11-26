@@ -10,6 +10,7 @@
 Local changes:
 
 - `src/lib.rs`: an earlier `WaitUntil` deadline is kept over a later one only while it has not passed. Keeping a passed deadline made winit's macOS waker fire continuously and spun the main thread while typing.
+- `src/lib.rs`: opt-in frame pacing log. With `SNACK_FRAME_LOG=1` (e.g. `open --env SNACK_FRAME_LOG=1 snack.app`), each presented frame appends `<start ms> <interval ms> <redraw ms> <present ms> <width> <height>` to `~/Library/Logs/snack-energy/frames-<pid>.log`.
 
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
