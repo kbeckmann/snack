@@ -117,9 +117,100 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Measured<'_> {
     }
 }
 
+/// A vertical stack whose children keep their widget state by key.
+///
+/// iced's keyed column only handles a single contiguous insertion or removal
+/// and otherwise pairs states by position. A moving window adds rows at one
+/// edge and drops them at the other in the same frame (every frame of a live
+/// resize), which handed each row another row's state: text was re-shaped
+/// from scratch and in-progress interactions were lost.
+pub(crate) fn rows<'a>(children: Vec<(u64, Element<'a, Message>)>, spacing: f32) -> Element<'a, Message> {
+    let (keys, children) = children.into_iter().unzip();
+    Element::new(Rows { keys, children, spacing })
+}
+
+struct Rows<'a> {
+    keys: Vec<u64>,
+    children: Vec<Element<'a, Message>>,
+    spacing: f32,
+}
+
+impl Widget<Message, iced::Theme, iced::Renderer> for Rows<'_> {
+    fn tag(&self) -> iced::advanced::widget::tree::Tag { iced::advanced::widget::tree::Tag::of::<Vec<u64>>() }
+    fn state(&self) -> iced::advanced::widget::tree::State { iced::advanced::widget::tree::State::new(self.keys.clone()) }
+    fn children(&self) -> Vec<Tree> { self.children.iter().map(Tree::new).collect() }
+    fn diff(&self, tree: &mut Tree) {
+        let old_keys = std::mem::replace(tree.state.downcast_mut::<Vec<u64>>(), self.keys.clone());
+        let mut old: HashMap<u64, Tree> = old_keys.into_iter().zip(std::mem::take(&mut tree.children)).collect();
+        tree.children = self.keys.iter().zip(&self.children).map(|(key, child)| match old.remove(key) {
+            Some(mut state) => { state.diff(child.as_widget()); state }
+            None => Tree::new(child.as_widget()),
+        }).collect();
+    }
+    fn size(&self) -> Size<Length> { Size::new(Length::Fill, Length::Shrink) }
+    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::flex::resolve(layout::flex::Axis::Vertical, renderer, limits, Length::Fill, Length::Shrink,
+            iced::Padding::ZERO, self.spacing, iced::Alignment::Start, &mut self.children, &mut tree.children)
+    }
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer, operation: &mut dyn Operation) {
+        operation.container(None, layout.bounds());
+        operation.traverse(&mut |operation| {
+            for ((child, state), layout) in self.children.iter_mut().zip(&mut tree.children).zip(layout.children()) {
+                child.as_widget_mut().operate(state, layout, renderer, operation);
+            }
+        });
+    }
+    fn update(&mut self, tree: &mut Tree, event: &Event, layout: Layout<'_>, cursor: mouse::Cursor,
+        renderer: &iced::Renderer, clipboard: &mut dyn Clipboard, shell: &mut Shell<'_, Message>, viewport: &Rectangle) {
+        for ((child, state), layout) in self.children.iter_mut().zip(&mut tree.children).zip(layout.children()) {
+            child.as_widget_mut().update(state, event, layout, cursor, renderer, clipboard, shell, viewport);
+        }
+    }
+    fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor,
+        viewport: &Rectangle, renderer: &iced::Renderer) -> mouse::Interaction {
+        self.children.iter().zip(&tree.children).zip(layout.children())
+            .map(|((child, state), layout)| child.as_widget().mouse_interaction(state, layout, cursor, viewport, renderer))
+            .max().unwrap_or_default()
+    }
+    fn draw(&self, tree: &Tree, renderer: &mut iced::Renderer, theme: &iced::Theme,
+        style: &renderer::Style, layout: Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle) {
+        // The overscan rows are laid out but need not be drawn.
+        for ((child, state), layout) in self.children.iter().zip(&tree.children).zip(layout.children()) {
+            if layout.bounds().intersects(viewport) {
+                child.as_widget().draw(state, renderer, theme, style, layout, cursor, viewport);
+            }
+        }
+    }
+    fn overlay<'b>(&'b mut self, tree: &'b mut Tree, layout: Layout<'b>, renderer: &iced::Renderer,
+        viewport: &Rectangle, translation: Vector) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        overlay::from_children(&mut self.children, tree, layout, renderer, viewport, translation)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_keep_their_own_state_when_the_window_moves_at_both_ends() {
+        // A leaf whose tree state records the key it was created for.
+        struct Leaf(u64);
+        impl Widget<Message, iced::Theme, iced::Renderer> for Leaf {
+            fn tag(&self) -> iced::advanced::widget::tree::Tag { iced::advanced::widget::tree::Tag::of::<u64>() }
+            fn state(&self) -> iced::advanced::widget::tree::State { iced::advanced::widget::tree::State::new(self.0) }
+            fn size(&self) -> Size<Length> { Size::new(Length::Fill, Length::Shrink) }
+            fn layout(&mut self, _: &mut Tree, _: &iced::Renderer, _: &layout::Limits) -> layout::Node { layout::Node::new(Size::new(10.0, 10.0)) }
+            fn draw(&self, _: &Tree, _: &mut iced::Renderer, _: &iced::Theme, _: &renderer::Style, _: Layout<'_>, _: mouse::Cursor, _: &Rectangle) {}
+        }
+        let build = |keys: &[u64]| rows(keys.iter().map(|&key| (key, Element::new(Leaf(key)))).collect(), 2.0);
+        let mut tree = Tree::new(&build(&[1, 2, 3, 4, 5]));
+        // Drop two at the top and add two at the bottom, as a resize does.
+        for keys in [&[3, 4, 5, 6, 7][..], &[2, 3, 4, 5, 6, 7, 8], &[9, 5]] {
+            tree.diff(&build(keys));
+            let states: Vec<u64> = tree.children.iter().map(|child| *child.state.downcast_ref::<u64>()).collect();
+            assert_eq!(states, keys, "each row must keep the state created for its own key");
+        }
+    }
 
     #[test]
     fn the_window_covers_the_viewport_from_the_bottom_plus_overscan() {

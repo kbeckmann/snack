@@ -483,7 +483,7 @@ fn render_messages_at_width<'a>(
         messages.push((SPACER_BELOW, iced::widget::Space::new().width(Fill).height(height).into()));
     }
 
-    let content = container(iced::widget::keyed_column(messages).spacing(SPACING).width(Fill));
+    let content = container(virtual_rows::rows(messages, SPACING));
     let scroll = scrollable(content)
     .id(Id::new(MESSAGE_SCROLL_ID))
     // Bottom-anchored: pins to the newest message, and — crucially — keeps the
