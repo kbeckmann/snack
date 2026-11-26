@@ -291,7 +291,7 @@ fn render_messages_at_width<'a>(
                 );
 
                 let is_mention = my_nick
-                    .is_some_and(|nick| crate::room::message::mentions(body, nick));
+                    .is_some_and(|nick| crate::room::message::mentions_cached(body, nick));
 
                 let msg_container = container(message_content).padding(4).width(Fill);
                 let msg_container = if let Some(token) = find.filter(|find| find.current_id == Some(*id)).and_then(|find| find.pending_scroll) {
