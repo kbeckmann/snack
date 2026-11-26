@@ -45,3 +45,7 @@ iced_tiny_skia = "0.14.0"
 # Optimize heavy UI dependencies while keeping Snack itself debuggable.
 [profile.dev.package."*"]
 opt-level = 3
+
+# Vendored with a fix for a main-thread busy loop; see vendor/README.md.
+[patch.crates-io]
+iced_winit = { path = "vendor/iced_winit" }

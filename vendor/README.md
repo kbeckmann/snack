@@ -1,5 +1,12 @@
 # Vendored dependencies
 
+`iced_winit/` is the complete, unmodified contents of the published `iced_winit` 0.14.0 crate, used through `[patch.crates-io]`. Subsequent commits carry Snack's fixes separately.
+
+- Release: https://crates.io/crates/iced_winit/0.14.0
+- Source: https://github.com/iced-rs/iced/tree/3997291f318a8bc06fa522f5579836fb3feb94df/winit
+- Archive SHA-256: `8b7dbedc47562d1de3b9707d939f678b88c382004b7ab5a18f7a7dd723162d75`
+- License: MIT (see the iced repository).
+
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
 - Release: https://crates.io/crates/libxmpp/0.3.1
