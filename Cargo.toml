@@ -46,6 +46,13 @@ iced_tiny_skia = "0.14.0"
 [profile.dev.package."*"]
 opt-level = 3
 
+# Release code generation with full debug info, for profiling with symbols
+# and inlined frames: cargo build --profile profiling
+[profile.profiling]
+inherits = "release"
+debug = true
+split-debuginfo = "packed"
+
 # Vendored with a fix for a main-thread busy loop; see vendor/README.md.
 [patch.crates-io]
 iced_winit = { path = "vendor/iced_winit" }
