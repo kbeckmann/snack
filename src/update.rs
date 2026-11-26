@@ -4642,6 +4642,10 @@ impl Snack
                 // when content and viewport heights are equal.
                 let overflow = viewport.content_bounds().height - viewport.bounds().height;
                 let offset = viewport.absolute_offset().y;
+                // Bottom-anchored: the offset is the distance from the end.
+                self.transcript_viewport = Some(crate::ui::virtual_rows::Viewport {
+                    context: self.composer_id, offset_from_bottom: offset, height: viewport.bounds().height,
+                });
                 let at_bottom = overflow <= 0.0 || offset <= overflow * 0.02;
                 let near_top = overflow > 0.0 && offset >= overflow * 0.92;
                 return self.update_scroll_position(at_bottom, near_top);
