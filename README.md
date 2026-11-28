@@ -108,6 +108,19 @@ open snack.app
 
 The generated bundle is ignored by Git. Icon source files and generation scripts are under `icon/`. Debug builds optimize dependencies while keeping Snack itself unoptimized and debuggable.
 
+Set `SNACK_PROFILE_DIR` to keep settings, history, drafts and the instance lock in a separate directory, for example to run a second build next to your normal one.
+
+## Measuring energy use
+
+`scripts/measure-energy.py` reads macOS's per-process energy, CPU and wakeup counters (no root needed). Measure two builds at the same time so they see the same traffic, e.g. a build of an older commit against the current one, each logged in with its own profile:
+
+```sh
+SNACK_PROFILE_DIR=/tmp/snack-b ./target/release/snack &
+scripts/measure-energy.py -d 600 old=<pid> new=<pid>
+```
+
+It prints average power (mW), CPU time, wakeups per second and memory for each, and `--csv` keeps every sample. `scripts/catch-cpu-bursts.sh` captures a `sample` profile whenever Snack uses more CPU than a threshold.
+
 ## License
 
 MIT. See [LICENSE](LICENSE); the vendored library's license is retained in [vendor/libxmpp/LICENSE](vendor/libxmpp/LICENSE).
