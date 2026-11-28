@@ -211,7 +211,13 @@ pub fn window_event(
                 }
             }))
         }
-        WindowEvent::MouseWheel { delta, .. } => match delta {
+        WindowEvent::PinchGesture { delta, phase, .. } => {
+            crate::gestures::pinch(delta, phase);
+            None
+        }
+        WindowEvent::MouseWheel { delta, phase, .. } => { if let winit::event::MouseScrollDelta::PixelDelta(position) = delta {
+            crate::gestures::wheel(position.x as f32, position.y as f32, phase, scale_factor);
+        } match delta {
             winit::event::MouseScrollDelta::LineDelta(delta_x, delta_y) => {
                 Some(Event::Mouse(mouse::Event::WheelScrolled {
                     delta: mouse::ScrollDelta::Lines {
@@ -228,7 +234,7 @@ pub fn window_event(
                     },
                 }))
             }
-        },
+        } },
         // Ignore keyboard presses/releases during window focus/unfocus
         WindowEvent::KeyboardInput { is_synthetic, .. } if is_synthetic => None,
         WindowEvent::KeyboardInput { event, .. } => Some(Event::Keyboard({

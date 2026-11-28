@@ -10,7 +10,15 @@
 Local changes:
 
 - `src/lib.rs`: an earlier `WaitUntil` deadline is kept over a later one only while it has not passed. Keeping a passed deadline made winit's macOS waker fire continuously and spun the main thread while typing.
+- `src/gestures.rs`, `src/conversion.rs`: trackpad pinch steps and the phase of each scroll event, which iced's events drop, are passed to Snack through `iced_winit::gestures` for pinch-to-zoom and rubber-band scrolling.
 - `src/lib.rs`: opt-in frame pacing log. With `SNACK_FRAME_LOG=1` (e.g. `open --env SNACK_FRAME_LOG=1 snack.app`), each presented frame appends `<start ms> <interval ms> <redraw ms> <present ms> <width> <height>` to `~/Library/Logs/snack-energy/frames-<pid>.log`.
+
+`iced_graphics/` is the complete contents of the published `iced_graphics` 0.14.0 crate, used through `[patch.crates-io]`, with one local change:
+
+- Release: https://crates.io/crates/iced_graphics/0.14.0
+- Archive SHA-256: `234ca1c2cec4155055f68fa5fad1b5242c496ac8238d80a259bca382fb44a102`
+- License: MIT (see the iced repository).
+- `src/layer.rs`: a nested clipping region is intersected with its parent's. Without this, a scrollable drawn with a translation (the transcript's rubber band) clips to its own translated bounds and draws outside its container.
 
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
