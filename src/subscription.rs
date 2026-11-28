@@ -35,6 +35,31 @@ impl Snack
                 .map(|_| Message::RetryHistoryWrites)
         };
 
+        // Trackpad pinches (from the vendored iced_winit) zoom the lightbox.
+        let pinches = iced::Subscription::run(|| iced::futures::StreamExt::map(iced_winit::gestures::pinches(), |step| {
+            use iced_winit::gestures::Pinch;
+            Message::Lightbox(crate::message::LightboxAction::Pinch(match step {
+                Pinch::Begin => crate::lightbox::Pinch::Begin,
+                Pinch::Change(delta) => crate::lightbox::Pinch::Change(delta),
+                Pinch::End => crate::lightbox::Pinch::End,
+            }))
+        }));
+        // Animation frames only while the lightbox moves.
+        let lightbox_frames = if self.lightbox.as_ref().is_some_and(|lightbox| lightbox.animating()) {
+            iced::window::frames().map(|_| Message::Lightbox(crate::message::LightboxAction::Frame))
+        } else { iced::Subscription::none() };
+        // Advance animated GIFs only while one is in the shown conversation
+        // or the lightbox. They keep playing when the window is not focused,
+        // as in browsers.
+        let shown = self.lightbox.as_ref().is_some_and(|lightbox| self.animations.contains_key(&lightbox.url));
+        let animation_ticks = if self.animated_in_view || shown {
+            let every = self.animations.values().map(|animation| animation.shortest).min()
+                .unwrap_or(std::time::Duration::from_millis(100))
+                .clamp(std::time::Duration::from_millis(20), std::time::Duration::from_millis(100));
+            iced::time::every(every).map(|_| Message::AnimationTick)
+        } else { iced::Subscription::none() };
+        let keyboard = iced::Subscription::batch([keyboard, pinches, lightbox_frames, animation_ticks]);
+
         match (&self.state, &self.xmpp_cmd_rx)
         {
             (AppState::Connecting | AppState::Connected, Some(cmd_rx)) =>

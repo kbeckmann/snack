@@ -2,9 +2,11 @@ use std::collections::{ HashMap, HashSet };
 
 use iced::{ Color, Element, Fill, Length };
 use iced::keyboard;
-use iced::widget::{ button, checkbox, column, container, row, scrollable, text, text_editor, text_input, Id };
+use iced::widget::{ checkbox, column, container, row, scrollable, text, text_editor, text_input, Id };
+use crate::ui::style::button;
 
 use crate::app::FindState;
+use crate::media::Preview;
 use crate::{ Message, Selection, Snack, FIND_INPUT_ID, MESSAGE_SCROLL_ID, MESSAGE_INPUT_ID };
 use crate::room::backlog::Backlog;
 use crate::room::message::{ ChatStatus, Message as RoomMessage, EventKind };
@@ -92,7 +94,7 @@ const SPACER_BELOW: u64 = u64::MAX - 1;
 // them: a stable key (for the keyed column and the height cache) and an
 // estimated height for rows that have not been laid out at this width yet.
 fn row_plan(msgs: &[RoomMessage], has_older: bool, read_marker: Option<usize>, history_markers: &[usize],
-    width: f32, nick_width: f32) -> Vec<(u64, f32)>
+    width: f32, nick_width: f32, previews: &HashMap<String, Preview>) -> Vec<(u64, f32)>
 {
     use std::hash::{Hash, Hasher};
     let hash = |value: &dyn Fn(&mut std::collections::hash_map::DefaultHasher)| {
@@ -125,7 +127,8 @@ fn row_plan(msgs: &[RoomMessage], has_older: bool, read_marker: Option<usize>, h
                 let (available, header) = if beside >= width * 0.55 { (beside, 0.0) } else { (width, line) };
                 let per_line = (available / char_width).max(8.0);
                 let lines: f32 = body.split('\n').map(|text| (text.chars().count() as f32 / per_line).ceil().max(1.0)).sum();
-                8.0 + header + lines * line
+                let images: f32 = thumbnails(body, previews).iter().map(|(_, _, _, h)| h + 4.0).sum();
+                8.0 + header + lines * line + images
             }
             RoomMessage::Event { .. } => 26.0,
         };
@@ -149,6 +152,8 @@ fn render_messages<'a>(
     selection: uuid::Uuid,
     viewport: Option<(f32, f32)>,
     heights: &crate::ui::virtual_rows::HeightCache,
+    previews: &'a HashMap<String, Preview>,
+    animations: &'a HashMap<String, crate::ui::animation::Animation>,
 ) -> Element<'a, Message>
 {
     let heights = heights.clone();
@@ -161,8 +166,35 @@ fn render_messages<'a>(
         find.as_ref(), &selected, body_editors, dragging, primary_down,
         context, selection,
         iced::Size::new((size.width - SCROLLBAR_WIDTH - SCROLLBAR_GAP).max(0.0), size.height),
-        viewport, &heights,
+        viewport, &heights, previews, animations,
     )).into()
+}
+
+/// No previews, for callers without any.
+#[cfg(test)]
+pub(crate) fn no_previews() -> &'static HashMap<String, Preview> {
+    static EMPTY: std::sync::OnceLock<HashMap<String, Preview>> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(HashMap::new)
+}
+
+#[cfg(test)]
+thread_local! {
+    static NO_ANIMATIONS: &'static HashMap<String, crate::ui::animation::Animation> = Box::leak(Box::new(HashMap::new()));
+}
+
+/// No animations, for callers without any.
+#[cfg(test)]
+pub(crate) fn no_animations() -> &'static HashMap<String, crate::ui::animation::Animation> { NO_ANIMATIONS.with(|empty| *empty) }
+
+/// The image thumbnails for a message body's links.
+fn thumbnails<'a>(body: &str, previews: &'a HashMap<String, Preview>) -> Vec<(&'a str, &'a std::path::Path, f32, f32)> {
+    // Animated GIFs are drawn from their frames; see `animations`.
+    parse_urls(body).into_iter().filter(|(_, url)| *url).filter_map(|(part, _)| {
+        let (url, preview) = previews.get_key_value(part)?;
+        let Preview::Ready { thumb, width, height, .. } = preview else { return None; };
+        let (w, h) = crate::media::thumbnail_size(*width, *height);
+        Some((url.as_str(), &**thumb, w, h))
+    }).collect()
 }
 
 /// The transcript scrollbar and the gap between it and the messages.
@@ -185,6 +217,8 @@ fn render_messages_at_width<'a>(
     size: iced::Size,
     viewport: Option<(f32, f32)>,
     heights: &crate::ui::virtual_rows::HeightCache,
+    previews: &'a HashMap<String, Preview>,
+    animations: &'a HashMap<String, crate::ui::animation::Animation>,
 ) -> Element<'a, Message>
 {
     let width = size.width;
@@ -212,7 +246,7 @@ fn render_messages_at_width<'a>(
     // a text selection is being dragged across rows.
     use crate::ui::virtual_rows::{self, measured};
     const SPACING: f32 = 2.0;
-    let rows = row_plan(visible, has_older, read_marker, history_markers, width, nick_width);
+    let rows = row_plan(visible, has_older, read_marker, history_markers, width, nick_width, previews);
     let row_heights: Vec<f32> = rows.iter().map(|&(key, estimate)| heights.get(key, width).unwrap_or(estimate)).collect();
     let (start, end) = if dragging || find.is_some_and(|find| find.pending_scroll.is_some()) {
         (0, rows.len())
@@ -356,12 +390,28 @@ fn render_messages_at_width<'a>(
                     }
                     None => text(body).size(14).wrapping(iced::widget::text::Wrapping::WordOrGlyph).width(Fill).into(),
                 };
+                // Image links show a thumbnail; clicking it opens the lightbox.
+                let images = thumbnails(body, previews);
+                let body_label: Element<'a, Message> = if images.is_empty() { body_label } else {
+                    let mut body_column = column![body_label].spacing(4).width(Fill);
+                    for (url, thumb, w, h) in images {
+                        let handle = animations.get(url).map(|animation| animation.current())
+                            .unwrap_or_else(|| iced::widget::image::Handle::from_path(thumb));
+                        let picture = iced::widget::image(handle)
+                            .width(w).height(h).content_fit(iced::ContentFit::Cover).border_radius(6.0);
+                        let framed = container(picture).id(super::lightbox::thumb_id(url)).style(style::thumbnail);
+                        body_column = body_column.push(iced::widget::mouse_area(framed)
+                            .on_press(Message::Lightbox(crate::message::LightboxAction::Open(url.to_string())))
+                            .interaction(iced::mouse::Interaction::Pointer));
+                    }
+                    body_column.into()
+                };
 
                 let message_id = *id;
                 let mut msg_row = row![].spacing(4).width(Fill);
                 if !selected.is_empty()
                 {
-                    let select = checkbox(selected.contains(id))
+                    let select = checkbox(selected.contains(id)).style(crate::ui::style::checkbox)
                         .on_toggle(move |_| Message::SelectMessage { id: message_id })
                         .size(14);
                     msg_row = msg_row.push(iced::widget::tooltip(select,
@@ -492,7 +542,7 @@ fn render_messages_at_width<'a>(
     }
 
     let content = container(virtual_rows::rows(messages, SPACING));
-    let scroll = scrollable(content)
+    let scroll: Element<'a, Message> = scrollable(content)
     .id(Id::new(MESSAGE_SCROLL_ID))
     // Bottom-anchored: pins to the newest message, and — crucially — keeps the
     // viewport visually fixed when older history is prepended on scroll-up.
@@ -501,10 +551,14 @@ fn render_messages_at_width<'a>(
     .direction(iced::widget::scrollable::Direction::Vertical(
         iced::widget::scrollable::Scrollbar::new().width(SCROLLBAR_WIDTH).scroller_width(SCROLLBAR_WIDTH).spacing(SCROLLBAR_GAP)))
     .anchor_bottom()
+    .style(style::scrollbars)
     .on_scroll(Message::MessagesScrolled)
     .height(Fill)
     .width(Fill)
     .into();
+    // While older history can be paged in, scrolling up at the top loads it
+    // instead of stretching.
+    let scroll = super::rubber_band::rubber_band(scroll, Id::new(MESSAGE_SCROLL_ID), SCROLLBAR_WIDTH, !has_older).into();
     let scroll = super::search_scroll::guard_layout_scroll(scroll, find.is_some_and(|find| find.pending_scroll.is_some()));
     let search = find.map(|find| find.scroll_id);
     let scroll = scroll.map(move |message| transcript_event(context, selection, search, message));
@@ -540,7 +594,10 @@ fn input_row(state: &Snack) -> Element<'_, Message>
         && matches!(state.active, Some(Selection::Room(_))) && !state.join_panel_visible();
     let input = text_editor(&state.message_input)
         .id(Id::new(MESSAGE_INPUT_ID))
-        .placeholder("Type a message...")
+        .placeholder("Type a message…")
+        .style(crate::ui::style::composer)
+        // Same text size and padding as the Send button, so both are equally tall.
+        .size(14)
         .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
         .on_action(Message::InputAction)
         .key_binding(move |press|
@@ -647,7 +704,7 @@ fn selection_bar(count: usize, context: uuid::Uuid, selection: uuid::Uuid) -> El
     };
 
     let copy = button(text("Copy").size(13)).on_press(Message::CopySelection).padding(4);
-    let clear = button(text("Clear").size(13)).on_press(Message::ClearSelection).padding(4).style(button::text);
+    let clear = button(text("Clear").size(13)).on_press(Message::ClearSelection).padding(4).style(crate::ui::style::text_button);
 
     let content: Element<'static, Message> = container(
         row![
@@ -662,7 +719,7 @@ fn selection_bar(count: usize, context: uuid::Uuid, selection: uuid::Uuid) -> El
     )
     .padding(6)
     .width(Fill)
-    .style(container::bordered_box)
+    .style(crate::ui::style::panel)
     .into();
     let content = content.map(move |message| transcript_event(context, selection, None, message));
     super::identity::instance(content, ("selection", context, selection))
@@ -679,7 +736,7 @@ fn find_bar<'a>(find: &'a FindState) -> Element<'a, Message>
         .id(Id::new(FIND_INPUT_ID))
         .on_input(move |value| event(FindAction::Input(value)))
         .on_submit(event(FindAction::Submit))
-        .padding(6)
+        .padding(6).size(14).style(crate::ui::style::field)
         .width(Fill);
 
     let counter = if find.query.trim().is_empty() || find.error.is_some()
@@ -696,11 +753,12 @@ fn find_bar<'a>(find: &'a FindState) -> Element<'a, Message>
     };
 
     let counter_color = Color::from_rgb(0.55, 0.59, 0.65);
-    let prev = owned(button(text("˄").size(16)).on_press(event(FindAction::Prev)).padding(4).style(button::text).into(), "find-prev");
-    let next = owned(button(text("˅").size(16)).on_press(event(FindAction::Next)).padding(4).style(button::text).into(), "find-next");
-    let close = owned(button(text("✕").size(14)).on_press(event(FindAction::Close)).padding(4).style(button::text).into(), "find-close");
+    let prev = owned(button(text("˄").size(16)).on_press(event(FindAction::Prev)).padding(4).style(crate::ui::style::text_button).into(), "find-prev");
+    let next = owned(button(text("˅").size(16)).on_press(event(FindAction::Next)).padding(4).style(crate::ui::style::text_button).into(), "find-next");
+    let close = owned(button(text("✕").size(14)).on_press(event(FindAction::Close)).padding(4).style(crate::ui::style::text_button).into(), "find-close");
     let scope = owned(checkbox(find.all_scope)
         .label("All rooms")
+        .style(crate::ui::style::checkbox)
         .on_toggle(move |value| event(FindAction::Scope(value)))
         .size(14)
         .text_size(13).into(), "find-scope");
@@ -711,7 +769,7 @@ fn find_bar<'a>(find: &'a FindState) -> Element<'a, Message>
     let mut controls = row![text(counter).size(12).color(counter_color).width(Fill), prev, next, scope];
     if find.error.is_some() {
         controls = controls.push(owned(button(text("Retry").size(12))
-            .on_press(event(FindAction::Retry)).padding(4).style(button::text).into(), "find-retry"));
+            .on_press(event(FindAction::Retry)).padding(4).style(crate::ui::style::text_button).into(), "find-retry"));
     }
     let mut content = column![query, controls.align_y(iced::Alignment::Center).spacing(8).width(Fill)].spacing(6);
     if let Some(error) = &find.error {
@@ -722,7 +780,7 @@ fn find_bar<'a>(find: &'a FindState) -> Element<'a, Message>
     let bar = container(content)
     .padding(6)
     .width(Fill)
-    .style(container::bordered_box)
+    .style(crate::ui::style::panel)
     .into();
     owned(bar, "find-bar")
 }
@@ -788,7 +846,7 @@ fn view_content(state: &Snack) -> Element<'_, Message>
             let leave_btn = button(text("Leave").size(12))
                 .on_press(Message::CloseConversation { context: state.composer_id })
                 .padding(4)
-                .style(button::text);
+                .style(crate::ui::style::text_button);
 
             // A server-controlled topic must not consume the composer or
             // hide privacy notices. Keep its complete text in its own viewport.
@@ -806,7 +864,7 @@ fn view_content(state: &Snack) -> Element<'_, Message>
             let topic_label = container(header)
                 .padding(8)
                 .width(Fill)
-                .style(container::bordered_box);
+                .style(crate::ui::style::panel);
 
             let topic_label = super::identity::instance(topic_label.into(), ("conversation-header", state.composer_id));
 
@@ -815,7 +873,7 @@ fn view_content(state: &Snack) -> Element<'_, Message>
                 &room.messages, room.read_marker, &room.history_markers, Some(&room.own_nick),
                 room.more_history(), highlight.as_ref(), &state.selected_msgs,
                 &state.body_editors, state.body_drag.is_some(), state.cmd_down, state.composer_id, state.selection_id,
-                transcript_viewport(state), &state.row_heights,
+                transcript_viewport(state), &state.row_heights, &state.previews, &state.animations,
             );
 
             let col = column![topic_label, messages, bottom_controls(state)].spacing(8);
@@ -833,7 +891,7 @@ fn view_content(state: &Snack) -> Element<'_, Message>
             let close_btn = button(text("Close").size(12))
                 .on_press(Message::CloseConversation { context: state.composer_id })
                 .padding(4)
-                .style(button::text);
+                .style(crate::ui::style::text_button);
 
             let header = container(
                 row![
@@ -845,7 +903,7 @@ fn view_content(state: &Snack) -> Element<'_, Message>
             )
                 .padding(8)
                 .width(Fill)
-                .style(container::bordered_box);
+                .style(crate::ui::style::panel);
 
             let header = super::identity::instance(header.into(), ("conversation-header", state.composer_id));
 
@@ -855,7 +913,7 @@ fn view_content(state: &Snack) -> Element<'_, Message>
                 &chat.messages, chat.read_marker, &[], my_nick,
                 chat.more_history(), highlight.as_ref(), &state.selected_msgs,
                 &state.body_editors, state.body_drag.is_some(), state.cmd_down, state.composer_id, state.selection_id,
-                transcript_viewport(state), &state.row_heights,
+                transcript_viewport(state), &state.row_heights, &state.previews, &state.animations,
             );
 
             let col = column![header, messages, bottom_controls(state)].spacing(8);
@@ -1058,7 +1116,7 @@ mod tests
         let messages = vec![RoomMessage::Chat { id: 11, from: "a".repeat(128), body: "selected message".into(), received: chrono::Utc::now(), status: ChatStatus::Confirmed }];
         let editors = HashMap::from([(11, text_editor::Content::with_text("selected message"))]);
         let selected = HashSet::new();
-        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default());
+        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
         let mut tree = Tree::new(&widget);
         let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, iced::Size::new(1000.0, 300.0)));
         let mut focus = Focus { set: true, found: false };
@@ -1096,7 +1154,7 @@ mod tests
                         ];
                         let editors = HashMap::from([(11, text_editor::Content::with_text("first complete message")), (12, text_editor::Content::with_text("second complete message"))]);
                         let selected = HashSet::from([11]);
-                        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default());
+                        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
                         let mut tree = Tree::new(&widget);
                         let size = iced::Size::new(width, 300.0);
                         let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, size));
@@ -1149,7 +1207,7 @@ mod tests
         let heights = crate::ui::virtual_rows::HeightCache::default();
         let probe = |dragging: bool, viewport: Option<(f32, f32)>| {
             let mut widget = render_messages(&messages, Some(150), &[], None, true, None, &selected, &editors, dragging, false,
-                uuid::Uuid::nil(), uuid::Uuid::nil(), viewport, &heights);
+                uuid::Uuid::nil(), uuid::Uuid::nil(), viewport, &heights, no_previews(), no_animations());
             let mut tree = Tree::new(&widget);
             let size = iced::Size::new(800.0, 600.0);
             let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, size));
@@ -1199,7 +1257,7 @@ mod tests
             let mut tree;
             let point;
             {
-                let mut widget = render_messages(&old, None, &[], None, false, None, &selected, &editors, false, false, context, uuid::Uuid::new_v4(), None, &Default::default());
+                let mut widget = render_messages(&old, None, &[], None, false, None, &selected, &editors, false, false, context, uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
                 tree = Tree::new(&widget);
                 let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, bounds.size()));
                 let mut target = NickBounds(None);
@@ -1212,7 +1270,7 @@ mod tests
                 }
                 assert!(!output.iter().any(|message| matches!(message, Message::ScopedTranscript { action: crate::message::TranscriptAction::Quote(_), .. })));
             }
-            let mut widget = render_messages(&new, None, &[], None, false, None, &selected, &editors, false, false, context, uuid::Uuid::new_v4(), None, &Default::default());
+            let mut widget = render_messages(&new, None, &[], None, false, None, &selected, &editors, false, false, context, uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
             tree.diff(widget.as_widget());
             let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, bounds.size()));
             let mut output = Vec::new();
@@ -1237,11 +1295,13 @@ mod tests
         for selecting in [false, true]
         {
             let selected = if selecting { HashSet::from([11]) } else { HashSet::new() };
-            let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, !selecting, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default());
+            let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, !selecting, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
             let mut tree = Tree::new(&widget);
             let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(600.0, 80.0));
             let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, bounds.size()));
-            let transcript = Layout::new(&node).children().next().unwrap();
+            // The rubber-band wrapper holds the scrollable.
+            let band = Layout::new(&node).children().next().unwrap();
+            let transcript = band.children().next().unwrap();
             let content_container = transcript.children().next().unwrap();
             let content = content_container.children().next().unwrap();
             let message = content.children().next().unwrap();

@@ -13,6 +13,7 @@ Snack is a desktop XMPP client built with Iced and powered by libxmpp.
 - Per-conversation drafts restored across switches and restarts.
 - A persistent outgoing queue replayed after reconnects and application restarts.
 - Undo/redo in the composer, free text selection across messages, and whole-message range copying.
+- Inline previews of linked images, with a full-window viewer.
 - A native macOS application bundle and Dock icon, including terminal-launched builds.
 
 ## Keyboard and selection
@@ -56,6 +57,12 @@ system shortcuts work. Alt-Up/Down stay reserved for switching conversations.
 
 On macOS, Home/End and Page Up/Down scroll without moving the caret, as in
 other Cocoa text fields.
+
+## Image previews
+
+When a message contains an `http://` or `https://` link, Snack asks the server what it is with a HEAD request. PNG, JPEG, GIF, WebP and BMP images up to 25 MB are downloaded into a local cache and shown under the message as a small thumbnail; the link stays visible in the text. Click a thumbnail to view the image full-window. Click outside it, press Esc, or use the close button to go back. Links are checked only when their message is shown, at most three at a time. The cache lives in the platform cache directory (`~/Library/Caches/org.snack.snack/images` on macOS).
+
+Fetching a preview contacts the linked server, which can see your IP address.
 
 ## Persistence and delivery behavior
 

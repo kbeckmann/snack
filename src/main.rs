@@ -6,6 +6,8 @@ mod app;
 mod edit_history;
 mod hang_watch;
 mod instance;
+mod lightbox;
+mod media;
 mod logging;
 mod notifications;
 mod message;
