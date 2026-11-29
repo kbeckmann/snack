@@ -26,8 +26,6 @@ chrono = "0.4.45"
 log = "0.4.33"
 # SHA-256 for file names, from the crypto library rustls already uses.
 ring = "0.17.14"
-# The OS random generator, for src/uuid.rs (libxmpp uses the same crate).
-getrandom = "0.4"
 serde = { version = "1.0.229", features = ["derive"] }
 basic-toml = { version = "0.1.10", path = "vendor/basic-toml" }
 unicode-normalization = "0.1.26"
