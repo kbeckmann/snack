@@ -104,8 +104,17 @@ impl Compositor {
 
                 log::info!("Available formats: {formats:#?}");
 
+                // Backport of upstream ed36c6e107bb and iced-rs/iced#3508:
+                // never pick 10-bit or half-float surface formats.
+                const BLACKLIST: &[wgpu::TextureFormat] = &[
+                    wgpu::TextureFormat::Rgb10a2Unorm,
+                    wgpu::TextureFormat::Rgb10a2Uint,
+                    wgpu::TextureFormat::Rgba16Float,
+                ];
+
                 let mut formats = formats.filter(|format| {
                     format.required_features() == wgpu::Features::empty()
+                        && !BLACKLIST.contains(format)
                 });
 
                 let format = if color::GAMMA_CORRECTION {
