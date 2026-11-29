@@ -12,6 +12,7 @@ Local changes:
 - `src/lib.rs`: an earlier `WaitUntil` deadline is kept over a later one only while it has not passed. Keeping a passed deadline made winit's macOS waker fire continuously and spun the main thread while typing.
 - `src/gestures.rs`, `src/conversion.rs`: trackpad pinch steps and the phase of each scroll event, which iced's events drop, are passed to Snack through `iced_winit::gestures` for pinch-to-zoom and rubber-band scrolling.
 - `src/lib.rs`: opt-in frame pacing log. With `SNACK_FRAME_LOG=1` (e.g. `open --env SNACK_FRAME_LOG=1 snack.app`), each presented frame appends `<start ms> <interval ms> <redraw ms> <present ms> <width> <height>` to `~/Library/Logs/snack-energy/frames-<pid>.log`.
+- `src/lib.rs`: the event loop polls its channels with `try_recv` instead of the deprecated `try_next`; a closed channel still ends the loop.
 
 `iced_graphics/` is the complete contents of the published `iced_graphics` 0.14.0 crate, used through `[patch.crates-io]`, with these local changes:
 
