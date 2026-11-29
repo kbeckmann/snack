@@ -36,7 +36,7 @@ Vendored crates are counted (they are packages to Cargo) but are Snack's code to
 | cc | Compiles vendor/sqlite (direct build dependency). |
 | chrono | Timestamps and local time (direct). |
 | iced | The UI toolkit (direct). |
-| iced_winit | Vendored: busy-loop fix, gestures, try_recv. |
+| iced_winit | Vendored 0.14.1: gestures, frame log, try_recv. |
 | image | Decodes previews (direct). |
 | libxmpp | Vendored XMPP client with Snack's extensions. |
 | log | Logging facade used everywhere (direct). |
@@ -196,7 +196,7 @@ iced is the UI toolkit: widgets, layout, events and rendering. Its parts and the
 | iced_runtime | all | iced, iced_program | A renderer-agnostic runtime for iced | 3M | Keep |
 | iced_wgpu | all | iced_renderer | A renderer for iced on top of wgpu | 3M | Keep |
 | iced_widget | all | iced | The built-in widgets for iced | 3M | Keep |
-| iced_winit | all | Snack, iced | Vendored: busy-loop fix, gestures, try_recv. | 4M | Vendored |
+| iced_winit | all | Snack, iced | Vendored 0.14.1: gestures, frame log, try_recv. | 4M | Vendored |
 | lilt | all | iced_core | Vendored. Widget animations. | 2M | Vendored |
 | raw-window-handle | all | iced_graphics, iced_runtime, wgpu … | Interoperability library for Rust Windowing applications. | 147M | Keep |
 | rustc-hash | all | cosmic-text, cryoglyph, iced_core … | A speedy, non-cryptographic hashing algorithm used by rustc | 1091M | Keep |
