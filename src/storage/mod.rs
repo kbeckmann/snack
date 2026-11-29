@@ -200,7 +200,6 @@ pub fn open_history(account: &str, legacy_owner: Option<&str>) -> Option<history
 
 fn account_history_path(legacy: &std::path::Path, account: &str) -> PathBuf
 {
-    use sha2::{Digest, Sha256};
     // Preserve existing short-account paths. Long JIDs can exceed the filesystem
     // component limit when hex encoded; leave room for SQLite's journal suffixes.
     let name: String = account.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
@@ -216,7 +215,7 @@ fn account_history_path(legacy: &std::path::Path, account: &str) -> PathBuf
         let previous = legacy.with_file_name(&filename);
         if previous.exists() { return previous; }
     }
-    let digest: String = Sha256::digest(account.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    let digest = crate::text::sha256_hex(account.as_bytes());
     return legacy.with_file_name(format!("history-sha256-{digest}.sqlite"));
 }
 
@@ -400,11 +399,9 @@ fn delete_keyring_password(jid: &str) -> Result<(), String>
 #[cfg(all(target_os = "macos", not(test)))]
 fn sealed_password_path(jid: &str) -> Result<PathBuf, String>
 {
-    use sha2::{Digest, Sha256};
     let dir = config_path().and_then(|path| path.parent().map(|parent| parent.join("credentials")))
         .ok_or("Cannot locate Snack's configuration directory")?;
-    let digest = Sha256::digest(bare_account(jid).as_bytes());
-    let name: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let name = crate::text::sha256_hex(bare_account(jid).as_bytes());
     Ok(dir.join(format!("{name}.sealed")))
 }
 
