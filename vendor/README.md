@@ -50,6 +50,12 @@ These small crates inside iced are complete, unmodified copies of their publishe
 - License: MIT (declared in its `Cargo.toml`; the release ships no license file).
 - `src/lib.rs`: `Class` is an opaque zero-sized `#[repr(C)]` struct instead of an empty enum. Rust is phasing out statics of uninhabited types (rust-lang/rust#74840), which `_NSConcreteStackBlock` was. `extern` blocks and function types also name their ABI (`"C"`, the default) as current Rust asks.
 
+`sqlite/` holds the SQLite 3.54.1 amalgamation (`sqlite3.c`, `sqlite3.h`), unmodified. Snack compiles it in `build.rs` and talks to it through `src/sqlite.rs`. The files are the ones bundled in `libsqlite3-sys` 0.40.0, which Snack used before.
+
+- Release: https://sqlite.org/releaselog/3_54_1.html (source id `2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76`)
+- SHA-256: `sqlite3.c` `0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52`, `sqlite3.h` `d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c`
+- License: public domain.
+
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
 - Release: https://crates.io/crates/libxmpp/0.3.1
