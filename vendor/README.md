@@ -10,6 +10,7 @@
 Local changes:
 
 - `src/gestures.rs`, `src/conversion.rs`: trackpad pinch steps and the phase of each scroll event, which iced's events drop, are passed to Snack through `iced_winit::gestures` for pinch-to-zoom and rubber-band scrolling.
+- `src/lib.rs`: opt-in frame pacing log. With `SNACK_FRAME_LOG=1` (e.g. `open --env SNACK_FRAME_LOG=1 snack.app`), each presented frame appends `<start ms> <interval ms> <redraw ms> <present ms> <width> <height>` to `~/Library/Logs/snack-energy/frames-<pid>.log`.
 
 `iced_graphics/` is the complete contents of the published `iced_graphics` 0.14.0 crate, used through `[patch.crates-io]`, with these local changes:
 
