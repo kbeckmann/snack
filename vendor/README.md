@@ -37,6 +37,7 @@ These small crates inside iced are complete, unmodified copies of their publishe
 | `lilt/` | lilt 0.8.1 (iced_core animations) | `f67562e5eff6b20553fa9be1c503356768420994e28f67e3eafe6f41910e57ad` | MIT |
 | `cryoglyph/` | cryoglyph 0.1.0 (iced_wgpu text) | `08bc795bdbccdbd461736fb163930a009da6597b226d6f6fce33e7a8eb6ec519` | MIT, Apache-2.0 or Zlib |
 | `window_clipboard/` | window_clipboard 0.5.1 | `d5654226305eaf2dde8853fb482861d28e5dcecbbd40cb88e8393d94bb80d733` | MIT |
+| `clipboard_macos/` | clipboard_macos 0.1.1 | `9b7f4aaa047ba3c3630b080bb9860894732ff23e2aee290a418909aa6d5df38f` | Apache-2.0 |
 
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
