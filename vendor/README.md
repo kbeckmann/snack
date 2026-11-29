@@ -22,6 +22,7 @@ Local changes:
 
 Backported fixes:
 
+- `src/user_interface.rs`: events after an overlay disappears mid-batch reach the widgets underneath instead of being dropped. iced-rs/iced#3460 (upstream 9a6009ef914e), with its regression test adapted to the 0.14 API.
 `iced_wgpu/` is the complete, unmodified contents of the published `iced_wgpu` 0.14.0 crate, used through `[patch.crates-io]` to carry fixes backported from iced's development branch. Subsequent commits carry them separately.
 
 - Release: https://crates.io/crates/iced_wgpu/0.14.0
