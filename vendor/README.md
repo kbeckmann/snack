@@ -13,6 +13,15 @@ Local changes:
 - `src/lib.rs`: opt-in frame pacing log. With `SNACK_FRAME_LOG=1` (e.g. `open --env SNACK_FRAME_LOG=1 snack.app`), each presented frame appends `<start ms> <interval ms> <redraw ms> <present ms> <width> <height>` to `~/Library/Logs/snack-energy/frames-<pid>.log`.
 - `src/lib.rs`: the event loop polls its channels with `try_recv` instead of the deprecated `try_next`; a closed channel still ends the loop.
 
+`iced_runtime/` is the complete, unmodified contents of the published `iced_runtime` 0.14.0 crate, used through `[patch.crates-io]` to carry fixes backported from iced's development branch. Subsequent commits carry them separately.
+
+- Release: https://crates.io/crates/iced_runtime/0.14.0
+- Source: https://github.com/iced-rs/iced/tree/3997291f318a8bc06fa522f5579836fb3feb94df/runtime
+- Archive SHA-256: `d1889b819ce4c06674183242e336c8d49465665441396914dc07cc86f44fa8d4`
+- License: MIT (see the iced repository).
+
+Backported fixes:
+
 `iced_graphics/` is the complete contents of the published `iced_graphics` 0.14.0 crate, used through `[patch.crates-io]`, with these local changes:
 
 - Release: https://crates.io/crates/iced_graphics/0.14.0
