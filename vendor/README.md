@@ -30,6 +30,12 @@ Local changes:
 - Archive SHA-256: `ba62675e8242a4c4e806d12f11d136e626e6c8361d6b829310732241652a178a`
 - License: MIT or Apache-2.0; retained in `basic-toml/LICENSE-MIT` and `basic-toml/LICENSE-APACHE`.
 
+These small crates inside iced are complete, unmodified copies of their published releases, used through `[patch.crates-io]` so Snack builds them from reviewed sources. Archive SHA-256 values match `Cargo.lock`; each keeps its license file.
+
+| Directory | Release | Archive SHA-256 | License |
+|---|---|---|---|
+| `lilt/` | lilt 0.8.1 (iced_core animations) | `f67562e5eff6b20553fa9be1c503356768420994e28f67e3eafe6f41910e57ad` | MIT |
+
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
 - Release: https://crates.io/crates/libxmpp/0.3.1
