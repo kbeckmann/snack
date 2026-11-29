@@ -14,9 +14,9 @@ Distinct packages built per target, Snack itself not counted.
 
 | Target | Before this sweep | Now |
 |---|---|---|
-| macOS | 184 | 178 |
-| Linux | 218 | 213 |
-| Windows | 193 | 174 |
+| macOS | 184 | 177 |
+| Linux | 218 | 212 |
+| Windows | 193 | 173 |
 
 The first sweep had already cut macOS from 341 crate versions; see docs/compile-times.md.
 
@@ -31,6 +31,7 @@ Snack changes carry `+patched` versions (e.g. `iced_wgpu 0.14.0+patched`); see v
 - **iced_winit 0.14.1.** Upstream now has our busy-loop fix; our other patches were replayed.
 - **Fixes backported from iced 0.15.** Dropped input after a closing overlay, CPU spin on GPU surface errors, stale redraws, a text editor crash, HDR surface formats, texture size limits. iced_runtime and iced_wgpu are vendored for this. Pull requests and upstream commits are listed in vendor/README.md.
 - **`+patched` versions** mark vendored crates that differ from their release.
+- **Crate updates.** All crates on their newest compatible release at least two weeks old; libxmpp moved to quick-xml 0.41, so Linux builds one copy.
 
 ## Snack's direct dependencies
 
