@@ -23,6 +23,7 @@ Local changes:
 - `src/text/editor.rs`: scrolling stops when the last line reaches the bottom. cosmic-text scrolls on until the last line is at the top, so text that fits could scroll out of view.
 - `src/text/editor.rs`: before a caret motion, a caret at a line end that typing left with `Affinity::After` gets `Affinity::Before`. cosmic-text found no visual row for it and Up jumped to the start.
 - `src/text/editor.rs`: Up and Down move one visual row and keep the caret's x on screen, aiming for the same x across shorter rows, as native text views do. cosmic-text kept a glyph count, so the caret drifted sideways. Every line is laid out, not only the visible ones, so the height and scroll range count all rows. Randomized tests are in the same file.
+- `src/image.rs`, `Cargo.toml`: images are turned upright from the decoder's own EXIF orientation (`image` 0.25), which replaces the `kamadak-exif` dependency.
 
 `basic-toml/` is the complete, unmodified contents of the published `basic-toml` 0.1.10 crate (Snack's settings file format), used as a path dependency.
 
