@@ -63,3 +63,10 @@ split-debuginfo = "packed"
 [patch.crates-io]
 iced_winit = { path = "vendor/iced_winit" }
 iced_graphics = { path = "vendor/iced_graphics" }
+# Small crates inside iced, vendored unmodified; see vendor/README.md.
+lilt = { path = "vendor/lilt" }
+cryoglyph = { path = "vendor/cryoglyph" }
+window_clipboard = { path = "vendor/window_clipboard" }
+clipboard_macos = { path = "vendor/clipboard_macos" }
+clipboard_wayland = { path = "vendor/clipboard_wayland" }
+clipboard_x11 = { path = "vendor/clipboard_x11" }
