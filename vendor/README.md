@@ -35,6 +35,7 @@ Backported fixes:
 Backported fixes:
 
 - `src/window/compositor.rs`: 10-bit and half-float surface formats (`Rgb10a2Unorm`, `Rgb10a2Uint`, `Rgba16Float`) are never selected. Backport of upstream ed36c6e107bb and iced-rs/iced#3508 (upstream 3cbdacc3b084).
+- `src/window/compositor.rs`: the device is requested with the adapter's own texture size limits, so windows larger than 8192 physical pixels work. Backport of iced-rs/iced#3350 (upstream e22dcf7f44fe).
 `iced_graphics/` is the complete contents of the published `iced_graphics` 0.14.0 crate, used through `[patch.crates-io]`, with these local changes:
 
 - Release: https://crates.io/crates/iced_graphics/0.14.0
