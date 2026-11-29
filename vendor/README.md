@@ -13,12 +13,16 @@ Local changes:
 - `src/gestures.rs`, `src/conversion.rs`: trackpad pinch steps and the phase of each scroll event, which iced's events drop, are passed to Snack through `iced_winit::gestures` for pinch-to-zoom and rubber-band scrolling.
 - `src/lib.rs`: opt-in frame pacing log. With `SNACK_FRAME_LOG=1` (e.g. `open --env SNACK_FRAME_LOG=1 snack.app`), each presented frame appends `<start ms> <interval ms> <redraw ms> <present ms> <width> <height>` to `~/Library/Logs/snack-energy/frames-<pid>.log`.
 
-`iced_graphics/` is the complete contents of the published `iced_graphics` 0.14.0 crate, used through `[patch.crates-io]`, with one local change:
+`iced_graphics/` is the complete contents of the published `iced_graphics` 0.14.0 crate, used through `[patch.crates-io]`, with these local changes:
 
 - Release: https://crates.io/crates/iced_graphics/0.14.0
 - Archive SHA-256: `234ca1c2cec4155055f68fa5fad1b5242c496ac8238d80a259bca382fb44a102`
 - License: MIT (see the iced repository).
 - `src/layer.rs`: a nested clipping region is intersected with its parent's. Without this, a scrollable drawn with a translation (the transcript's rubber band) clips to its own translated bounds and draws outside its container.
+- `src/text/editor.rs`: `min_bounds` measures every line, not only the lines from the scroll position down. Otherwise the shrink-sized composer got smaller as it scrolled.
+- `src/text/editor.rs`: scrolling stops when the last line reaches the bottom. cosmic-text scrolls on until the last line is at the top, so text that fits could scroll out of view.
+- `src/text/editor.rs`: before a caret motion, a caret at a line end that typing left with `Affinity::After` gets `Affinity::Before`. cosmic-text found no visual row for it and Up jumped to the start.
+- `src/text/editor.rs`: Up and Down move one visual row and keep the caret's x on screen, aiming for the same x across shorter rows, as native text views do. cosmic-text kept a glyph count, so the caret drifted sideways. Every line is laid out, not only the visible ones, so the height and scroll range count all rows. Randomized tests are in the same file.
 
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
