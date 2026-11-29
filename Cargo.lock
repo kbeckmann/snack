@@ -118,7 +118,7 @@ checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
 name = "basic-toml"
-version = "0.1.10"
+version = "0.1.10+patched"
 dependencies = [
  "serde",
 ]
@@ -152,7 +152,7 @@ checksum = "b588b76d00fde79687d7646a9b5bdf3cc0f655e0bbd080335a95d7e96f3587da"
 
 [[package]]
 name = "block"
-version = "0.1.6"
+version = "0.1.6+patched"
 
 [[package]]
 name = "block2"
@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "clipboard_x11"
-version = "0.4.3"
+version = "0.4.3+patched"
 dependencies = [
  "thiserror 2.0.21",
  "x11rb",
@@ -1091,7 +1091,7 @@ dependencies = [
 
 [[package]]
 name = "iced_graphics"
-version = "0.14.0"
+version = "0.14.0+patched"
 dependencies = [
  "bitflags 2.13.1",
  "bytemuck",
@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "iced_runtime"
-version = "0.14.0"
+version = "0.14.0+patched"
 dependencies = [
  "bytes",
  "iced_core",
@@ -1160,7 +1160,7 @@ dependencies = [
 
 [[package]]
 name = "iced_wgpu"
-version = "0.14.0"
+version = "0.14.0+patched"
 dependencies = [
  "bitflags 2.13.1",
  "bytemuck",
@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "iced_winit"
-version = "0.14.1"
+version = "0.14.1+patched"
 dependencies = [
  "iced_debug",
  "iced_program",
@@ -1386,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "libxmpp"
-version = "0.3.1"
+version = "0.3.1+patched"
 dependencies = [
  "base64",
  "log",
@@ -1402,7 +1402,7 @@ dependencies = [
 
 [[package]]
 name = "lilt"
-version = "0.8.1"
+version = "0.8.1+patched"
 dependencies = [
  "web-time",
 ]
