@@ -32,7 +32,7 @@ Local changes:
 - Archive SHA-256: `ba62675e8242a4c4e806d12f11d136e626e6c8361d6b829310732241652a178a`
 - License: MIT or Apache-2.0; retained in `basic-toml/LICENSE-MIT` and `basic-toml/LICENSE-APACHE`.
 
-These small crates inside iced are complete, unmodified copies of their published releases, used through `[patch.crates-io]` so Snack builds them from reviewed sources. Archive SHA-256 values match `Cargo.lock`; each keeps its license file. One local change: `lilt/src/animated.rs` compares custom easing functions with `std::ptr::fn_addr_eq` instead of a derived `==` on function pointers.
+These small crates inside iced are complete, unmodified copies of their published releases, used through `[patch.crates-io]` so Snack builds them from reviewed sources. Archive SHA-256 values match `Cargo.lock`; each keeps its license file. Local changes, to build without warnings: `lilt/src/animated.rs` compares custom easing functions with `std::ptr::fn_addr_eq` instead of a derived `==` on function pointers; `clipboard_x11/src/lib.rs` uses `u32::MAX` instead of the deprecated `std::u32::MAX`.
 
 | Directory | Release | Archive SHA-256 | License |
 |---|---|---|---|
