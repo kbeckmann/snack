@@ -41,6 +41,12 @@ These small crates inside iced are complete, unmodified copies of their publishe
 | `clipboard_wayland/` | clipboard_wayland 0.2.2 | `003f886bc4e2987729d10c1db3424e7f80809f3fc22dbc16c685738887cb37b8` | Apache-2.0 |
 | `clipboard_x11/` | clipboard_x11 0.4.3 | `bd63e33452ffdafd39924c4f05a5dd1e94db646c779c6bd59148a3d95fff5ad4` | MIT |
 
+`block/` is the complete contents of the published `block` 0.1.6 crate (Objective-C blocks, used by wgpu's Metal backend through the `metal` crate), used through `[patch.crates-io]`.
+
+- Release: https://crates.io/crates/block/0.1.6
+- Archive SHA-256: `0d8c1fef690941d3e7788d328517591fecc684c084084702d6ff1641e993699a`
+- License: MIT (declared in its `Cargo.toml`; the release ships no license file).
+
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
 - Release: https://crates.io/crates/libxmpp/0.3.1
