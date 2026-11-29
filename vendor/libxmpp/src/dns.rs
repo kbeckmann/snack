@@ -74,7 +74,7 @@ async fn exchange(server: SocketAddr, name: &str, kind: u16) -> Result<Response,
     let socket = UdpSocket::bind(local).await.map_err(|error| error.to_string())?;
     socket.connect(server).await.map_err(|error| error.to_string())?;
     let mut id = [0u8; 2];
-    getrandom::fill(&mut id).map_err(|error| error.to_string())?;
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut id).map_err(|error| error.to_string())?;
     let id = u16::from_be_bytes(id);
     socket.send(&encode_query(id, name, kind)?).await.map_err(|error| error.to_string())?;
     let mut buffer = vec![0u8; MAX_MESSAGE];

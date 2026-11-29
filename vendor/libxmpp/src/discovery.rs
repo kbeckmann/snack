@@ -79,12 +79,12 @@ async fn connect_with_resolver(domain: &str, resolver: &Resolver) -> Result<Tcp,
 
 // A uniformly random value in 0..=max from the OS generator.
 fn random_below(max: u64) -> u64 {
-    if max == u64::MAX { let mut bytes = [0; 8]; getrandom::fill(&mut bytes).expect("OS random generator"); return u64::from_ne_bytes(bytes); }
+    if max == u64::MAX { let mut bytes = [0; 8]; ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes).expect("OS random generator"); return u64::from_ne_bytes(bytes); }
     let range = max + 1;
     let zone = u64::MAX - (u64::MAX % range);
     loop {
         let mut bytes = [0; 8];
-        getrandom::fill(&mut bytes).expect("OS random generator");
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes).expect("OS random generator");
         let value = u64::from_ne_bytes(bytes);
         if value < zone { return value % range; }
     }

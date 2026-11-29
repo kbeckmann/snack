@@ -117,7 +117,7 @@ pub(crate) fn random_alphanumeric(length: usize) -> String
     let mut out = String::with_capacity(length);
     let mut bytes = [0u8; 64];
     while out.len() < length {
-        getrandom::fill(&mut bytes).expect("the operating system random number generator failed");
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes).expect("the operating system random number generator failed");
         for byte in bytes {
             if byte < 248 && out.len() < length { out.push(ALPHABET[usize::from(byte % 62)] as char); }
         }

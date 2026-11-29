@@ -1418,7 +1418,6 @@ name = "libxmpp"
 version = "0.3.1"
 dependencies = [
  "base64",
- "getrandom 0.4.3",
  "log",
  "quick-xml",
  "ring",
