@@ -48,6 +48,7 @@ These small crates inside iced are complete, unmodified copies of their publishe
 - Release: https://crates.io/crates/block/0.1.6
 - Archive SHA-256: `0d8c1fef690941d3e7788d328517591fecc684c084084702d6ff1641e993699a`
 - License: MIT (declared in its `Cargo.toml`; the release ships no license file).
+- `src/lib.rs`: `Class` is an opaque zero-sized `#[repr(C)]` struct instead of an empty enum. Rust is phasing out statics of uninhabited types (rust-lang/rust#74840), which `_NSConcreteStackBlock` was. `extern` blocks and function types also name their ABI (`"C"`, the default) as current Rust asks.
 
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
