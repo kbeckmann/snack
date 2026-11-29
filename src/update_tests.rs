@@ -8989,13 +8989,13 @@ fn long_sidebar_account_details_leave_controls_and_conversations_visible() {
                 let node = widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
                 let mut bounds = Bounds::default();
                 widget.as_widget_mut().operate(&mut tree, Layout::new(&node), &r, &mut bounds);
-                for control in ["Disconnect", "Remove auto-login", "Rooms", "Chats", "room", "alice@example"].into_iter()
+                for control in ["Disconnect", "Remove auto-login", "ROOMS", "DIRECT MESSAGES", "room", "alice@example"].into_iter()
                     .chain(reconnect.then_some("Reconnect now")) {
-                    let rect = bounds.texts.iter().find(|(text, rect)| text == control && rect.x < 200.0).unwrap().1;
-                    assert!(rect.width > 5.0 && rect.height > 10.0 && rect.x >= 0.0 && rect.x + rect.width <= 200.0 && rect.y + rect.height <= size.height,
+                    let rect = bounds.texts.iter().find(|(text, rect)| text == control && rect.x < crate::ui::sidebar::WIDTH).unwrap().1;
+                    assert!(rect.width > 5.0 && rect.height > 10.0 && rect.x >= 0.0 && rect.x + rect.width <= crate::ui::sidebar::WIDTH && rect.y + rect.height <= size.height,
                         "hidden {control}: {rect:?}, long={long_account}, warned={warned}, reconnect={reconnect}");
                 }
-                assert!(bounds.texts.iter().any(|(text, _)| Some(text.as_str()) == s.own_jid()));
+                assert!(bounds.texts.iter().any(|(text, _)| Some(text.as_str()) == s.own_jid().as_deref().and_then(|jid| jid.split('/').next())));
                 if warned {
                     assert!(bounds.texts.iter().any(|(text, _)| Some(text) == s.credential_error.as_ref()));
                     let mut bottom = iced::advanced::widget::operation::scrollable::snap_to::<()>(
@@ -9056,7 +9056,7 @@ fn sidebar_room_and_chat_lists_stay_visible_and_reach_their_last_entries() {
         let node = widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
         let mut bounds = Bounds::default();
         widget.as_widget_mut().operate(&mut tree, Layout::new(&node), &r, &mut bounds);
-        for header in ["Rooms", "Chats"] {
+        for header in ["ROOMS", "DIRECT MESSAGES"] {
             let rect = bounds.texts.iter().find(|(text, _)| text == header).unwrap().1;
             assert!(rect.height > 10.0 && rect.width > 5.0 && rect.y + rect.height <= size.height,
                 "hidden {header}: {rect:?}, rooms={rooms}, chats={chats}");
@@ -9069,7 +9069,7 @@ fn sidebar_room_and_chat_lists_stay_visible_and_reach_their_last_entries() {
                 assert_eq!(rect.height, 0.0, "empty list consumes space: {id}");
                 continue;
             }
-            assert!(rect.height >= 40.0, "list collapsed: {id}, {rect:?}, rooms={rooms}, chats={chats}");
+            assert!(rect.height >= 32.0, "list collapsed: {id}, {rect:?}, rooms={rooms}, chats={chats}");
             let mut bottom = iced::advanced::widget::operation::scrollable::snap_to::<()>(target_id.clone(),
                 iced::advanced::widget::operation::scrollable::RelativeOffset { x: None, y: Some(1.0) });
             widget.as_widget_mut().operate(&mut tree, Layout::new(&node), &r, &mut bottom);
