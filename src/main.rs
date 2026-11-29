@@ -5,6 +5,7 @@ use iced::{ Application, Program, Theme };
 mod app;
 mod edit_history;
 mod hang_watch;
+mod http;
 mod instance;
 mod lightbox;
 mod media;

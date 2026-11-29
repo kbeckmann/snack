@@ -12,8 +12,10 @@ libxmpp = { version = "0.3.1", path = "vendor/libxmpp" }
 iced = { version = "0.14.0", default-features = false, features = [
     "tokio", "advanced", "wgpu", "crisp", "web-colors", "x11", "wayland", "image",
 ] }
-# Inline image previews: probe and download over HTTPS, make thumbnails.
-reqwest = { version = "=0.12.28", default-features = false, features = ["native-tls"] }
+# Image previews are fetched by src/http.rs over the same rustls stack the
+# XMPP connection uses (vendor/libxmpp), then thumbnailed.
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["logging", "ring", "tls12"] }
+webpki-roots = "1.0.7"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 # The vendored copy (see [patch.crates-io]) also passes trackpad gesture
 # details through to Snack.
