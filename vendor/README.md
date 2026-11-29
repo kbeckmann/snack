@@ -35,6 +35,7 @@ These small crates inside iced are complete, unmodified copies of their publishe
 | Directory | Release | Archive SHA-256 | License |
 |---|---|---|---|
 | `lilt/` | lilt 0.8.1 (iced_core animations) | `f67562e5eff6b20553fa9be1c503356768420994e28f67e3eafe6f41910e57ad` | MIT |
+| `cryoglyph/` | cryoglyph 0.1.0 (iced_wgpu text) | `08bc795bdbccdbd461736fb163930a009da6597b226d6f6fce33e7a8eb6ec519` | MIT, Apache-2.0 or Zlib |
 
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
