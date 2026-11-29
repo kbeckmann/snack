@@ -34,6 +34,11 @@ pub struct SavedConfig
     pub room_account: Option<String>,
     #[serde(default)]
     pub draft_account: Option<String>,
+    // Collapsed side panels: the conversation list and the member list.
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
+    #[serde(default)]
+    pub members_collapsed: bool,
     // Maps become TOML tables, which the serializer must write after all
     // plain values: keep every map field below this point.
     #[serde(default)]

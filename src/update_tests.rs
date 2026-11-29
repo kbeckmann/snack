@@ -486,6 +486,31 @@ fn sidebar_clicks(s: &Snack, label: &str) -> Vec<Message> {
 }
 
 #[test]
+fn collapsed_panels_persist_and_their_tiles_still_open_conversations() {
+    let mut s = completion_state(&["anna", "bob"]);
+    for user in &mut s.rooms[0].users { user.jid = Some(format!("{}@example/device", user.name)); }
+    s.chats.push(chat("zed@example", &[]));
+    let _ = s.update(Message::ToggleSidebar);
+    let _ = s.update(Message::ToggleMembers);
+    assert!(s.saved_config.sidebar_collapsed && s.saved_config.members_collapsed);
+    let saved = storage::load();
+    assert!(saved.sidebar_collapsed && saved.members_collapsed);
+
+    // The rail shows initials: "Z" opens the chat, "R" the room.
+    for message in sidebar_clicks(&s, "Z") { let _ = s.update(message); }
+    assert_eq!(s.active_conv_jid().as_deref(), Some("zed@example"));
+    for message in sidebar_clicks(&s, "R") { let _ = s.update(message); }
+    assert_eq!(s.active_conv_jid().as_deref(), Some("room@example"));
+    // A member's initial opens a chat with them.
+    for message in member_click_events(&s, "B") { let _ = s.update(message); }
+    assert_eq!(s.active_conv_jid().as_deref(), Some("bob@example"));
+
+    let _ = s.update(Message::ToggleSidebar);
+    let _ = s.update(Message::ToggleMembers);
+    assert!(!storage::load().sidebar_collapsed && !storage::load().members_collapsed);
+}
+
+#[test]
 fn stale_sidebar_callbacks_cannot_act_on_a_new_account() {
     for label in ["Disconnect", "Remove auto-login", "alice@example"] {
         let mut s = state();

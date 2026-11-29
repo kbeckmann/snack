@@ -183,6 +183,30 @@ pub fn sidebar_link(_theme: &Theme, status: buttons::Status) -> buttons::Style {
     }
 }
 
+/// A side panel's top bar: a hairline under it.
+pub fn top_bar(_theme: &Theme) -> container::Style {
+    container::Style {
+        border: iced::Border { color: palette::sidebar_footer(), width: 0., radius: 0.0.into() },
+        shadow: iced::Shadow { color: Color { a: 0.35, ..Color::BLACK }, offset: iced::Vector::new(0., 1.), blur_radius: 0. },
+        background: Some(palette::sidebar().into()),
+        ..Default::default()
+    }
+}
+
+/// A tooltip: the darkest surface, a hairline border.
+pub fn tooltip(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(palette::sidebar_footer().into()),
+        border: border(palette::border(), 6.0),
+        ..Default::default()
+    }
+}
+
+/// A plain button around an avatar: no background, no border.
+pub fn bare(_theme: &Theme, _status: buttons::Status) -> buttons::Style {
+    buttons::Style::default()
+}
+
 /// The sidebar column and its account footer.
 pub fn sidebar(_theme: &Theme) -> container::Style {
     container::Style { background: Some(palette::sidebar().into()), ..Default::default() }
@@ -198,11 +222,6 @@ pub fn panel(_theme: &Theme) -> container::Style {
         border: border(palette::border(), 6.0),
         ..Default::default()
     }
-}
-
-/// A side column (sidebar, members): panel color, no rounding.
-pub fn side_panel(_theme: &Theme) -> container::Style {
-    container::Style { background: Some(palette::panel().into()), ..Default::default() }
 }
 
 /// Rounded single-line fields with an accent border when focused.

@@ -113,6 +113,8 @@ pub enum SaveNoticeAction { Retry, KeepOpen, Discard }
 pub enum Message
 {
     Ignore,
+    ToggleSidebar,
+    ToggleMembers,
     ScopedShortcut { context: ShortcutContext, action: ShortcutAction },
     FlushXmppCommands,
     RetryHistoryWrites,

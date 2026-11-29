@@ -4,11 +4,14 @@ use iced::widget::text::Wrapping;
 
 use crate::{ Message, Selection, Snack };
 use crate::ui::style::{ self, palette };
+use crate::ui::parts::{ self, avatar, Side, BOLD, SEMIBOLD, TOP_BAR };
 
 // One grid for the whole column. The pill lives in the left gutter; rows are
 // inset by it and the right margin; icons and avatars sit in a fixed slot so
 // every name starts at the same x (GUTTER + INSET + ICON + GAP = 50).
 pub(crate) const WIDTH: f32 = 240.0;
+/// Collapsed: the icon column alone, so icons stay where they were.
+const RAIL: f32 = GUTTER + INSET + ICON + INSET + RIGHT;
 const GUTTER: f32 = 8.0;
 const INSET: f32 = 8.0;
 const RIGHT: f32 = 8.0;
@@ -21,11 +24,49 @@ const NAME_X: f32 = GUTTER + INSET + ICON + GAP;
 const FOOTER_AVATAR: f32 = 28.0;
 const FOOTER_X: f32 = NAME_X - GAP - FOOTER_AVATAR;
 
-const BOLD: iced::Font = iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT };
-const SEMIBOLD: iced::Font = iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT };
+
+/// The account's presence color: online, reconnecting or offline.
+fn presence(state: &Snack) -> iced::Color {
+    if state.reconnecting { palette::warning() } else if state.own_jid().is_some() { parts::online() } else { palette::faint() }
+}
+
+/// The top bar: the server's name and the collapse button.
+fn top_bar(state: &Snack, compact: bool) -> Element<'_, Message> {
+    if compact {
+        // The toggle over the icon column.
+        let toggle = container(parts::panel_toggle(Side::Left, true, Message::ToggleSidebar)).center_x(ICON + INSET * 2.);
+        return container(toggle).height(TOP_BAR).center_y(TOP_BAR).width(Fill)
+            .padding(Padding { left: GUTTER, ..Padding::ZERO }).style(style::top_bar).into();
+    }
+    let server = state.own_jid().and_then(|jid| jid.split('@').nth(1).map(|rest| rest.split('/').next().unwrap_or(rest).to_string()))
+        .unwrap_or_else(|| "Snack".into());
+    let bar = row![
+        container(text(server).size(14).font(SEMIBOLD).color(palette::text()).wrapping(Wrapping::None)).width(Fill).clip(true),
+        parts::panel_toggle(Side::Left, false, Message::ToggleSidebar),
+    ].align_y(iced::Alignment::Center);
+    container(bar).height(TOP_BAR).center_y(TOP_BAR).width(Fill)
+        .padding(Padding { top: 0., right: RIGHT, bottom: 0., left: GUTTER + INSET })
+        .style(style::top_bar).into()
+}
 
 /// A section header: small uppercase label, an optional "+" at the right edge.
-fn header<'a>(label: &str, add: bool) -> Element<'a, Message> {
+fn header<'a>(label: &str, add: bool, compact: bool) -> Element<'a, Message> {
+    let padding = Padding { top: 12., right: RIGHT, bottom: 2., left: GUTTER + INSET };
+    if compact {
+        // The same height, with the "+" or a short rule over the icon column.
+        let item: Element<'a, Message> = if add {
+            parts::tip(button(container(text("+").size(16).line_height(1.)).center(ICON))
+                .on_press(Message::ShowJoinPanel).padding(0).style(style::sidebar_action).into(), "Join a room".into(),
+                iced::widget::tooltip::Position::Right)
+        } else {
+            container(Space::new().width(ICON).height(2)).style(|_| container::Style {
+                background: Some(palette::surface_hover().into()),
+                border: iced::Border { radius: 1.0.into(), ..Default::default() },
+                ..Default::default()
+            }).into()
+        };
+        return container(container(item).center_x(ICON).center_y(28)).padding(padding).into();
+    }
     let mut header = row![
         text(label.to_uppercase()).size(11).font(SEMIBOLD).color(palette::faint()),
         Space::new().width(Fill),
@@ -34,22 +75,25 @@ fn header<'a>(label: &str, add: bool) -> Element<'a, Message> {
         header = header.push(button(container(text("+").size(16).line_height(1.)).center(20))
             .on_press(Message::ShowJoinPanel).padding(0).style(style::sidebar_action));
     }
-    container(header).padding(Padding { top: 12., right: RIGHT, bottom: 2., left: GUTTER + INSET }).into()
+    container(header).padding(padding).into()
 }
 
-/// A round avatar with the name's first letter, colored by the address.
-fn avatar<'a>(name: &str, key: &str, size: f32) -> Element<'a, Message> {
-    let initial = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
-    let hash = key.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
-    let color = palette::AVATARS[hash as usize % palette::AVATARS.len()];
-    container(text(initial).size((size * 0.5).round()).font(SEMIBOLD).line_height(1.).color(iced::Color::WHITE))
-        .center(size)
+/// A room's icon: its initials on a rounded square in the room's color.
+/// Rooms are squares, direct messages round avatars.
+fn room_tile<'a>(title: &str, jid: &str) -> Element<'a, Message> {
+    let color = parts::color_for(jid);
+    slot(container(text(parts::initials(title)).size(10).font(SEMIBOLD).line_height(1.).color(iced::Color::WHITE))
+        .center(ICON)
         .style(move |_| container::Style {
             background: Some(color.into()),
-            border: iced::Border { radius: (size / 2.).into(), ..Default::default() },
+            border: iced::Border { radius: 6.0.into(), ..Default::default() },
             ..Default::default()
-        })
-        .into()
+        }))
+}
+
+/// Collapsed rows keep only their icon; the name moves to a tooltip.
+fn compact_tip<'a>(item: Element<'a, Message>, label: String) -> Element<'a, Message> {
+    parts::tip(item, label, iced::widget::tooltip::Position::Right)
 }
 
 /// The left-edge pill: tall for the open conversation, short for unread.
@@ -68,8 +112,9 @@ fn slot<'a>(icon: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(icon).center(ICON).into()
 }
 
-fn hash_icon<'a>(bright: bool) -> Element<'a, Message> {
-    slot(text("#").size(17).line_height(1.).color(if bright { palette::muted() } else { palette::faint() }))
+/// A room still joining: a dim "#".
+fn hash_icon<'a>() -> Element<'a, Message> {
+    slot(text("#").size(17).line_height(1.).color(palette::faint()))
 }
 
 /// A sidebar row: gutter (with pill), then a full-width button whose
@@ -99,16 +144,18 @@ pub fn view(state: &Snack) -> Element<'_, Message>
 {
     // The rooms list takes what it needs, up to half the column when there
     // are chats too; the chats list follows right below it.
+    let compact = state.saved_config.sidebar_collapsed;
     let sections = responsive(move |size| {
         let has_chats = !state.chats.is_empty() || !state.earlier_chats.is_empty();
         // Both headers always stay in view.
         let free = (size.height - HEADER * 2.).max(0.);
-        let rooms = container(rooms(state)).max_height(if has_chats { (free * 0.5).max(ROW * 3.).min(free) } else { free });
-        column![header("Rooms", true), rooms, header("Direct messages", false), chats(state)].width(Fill).into()
+        let rooms = container(rooms(state, compact)).max_height(if has_chats { (free * 0.5).max(ROW * 3.).min(free) } else { free });
+        column![header("Rooms", true, compact), rooms, header("Direct messages", false, compact), chats(state, compact)].width(Fill).into()
     });
 
-    let content: Element<'_, Message> = container(column![sections, footer(state)].width(Fill))
-        .width(Length::Fixed(WIDTH))
+    let footer = if compact { compact_footer(state) } else { footer(state) };
+    let content: Element<'_, Message> = container(column![top_bar(state, compact), sections, footer].width(Fill))
+        .width(Length::Fixed(if compact { RAIL } else { WIDTH }))
         .height(Fill)
         .style(style::sidebar)
         .into();
@@ -135,7 +182,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
 }
 
 
-fn rooms(state: &Snack) -> iced::widget::Scrollable<'_, Message>
+fn rooms(state: &Snack, compact: bool) -> iced::widget::Scrollable<'_, Message>
 {
     let mut items: Vec<Element<'_, Message>> = Vec::new();
 
@@ -152,7 +199,7 @@ fn rooms(state: &Snack) -> iced::widget::Scrollable<'_, Message>
     let many_servers = grouped.len() > 1;
     for (server, indices) in &grouped
     {
-        if many_servers {
+        if many_servers && !compact {
             items.push(container(text(*server).size(11).color(palette::faint()).wrapping(Wrapping::None))
                 .padding(Padding { top: 8., right: RIGHT, bottom: 2., left: NAME_X }).clip(true).into());
         }
@@ -160,9 +207,14 @@ fn rooms(state: &Snack) -> iced::widget::Scrollable<'_, Message>
         {
             let r = &state.rooms[i];
             let active = state.active == Some(Selection::Room(i));
-            let label = row![hash_icon(active || r.unread), name(&r.title, r.unread)].spacing(GAP).align_y(iced::Alignment::Center);
-            let item = entry(pill(active, r.unread), label, active, r.unread, Message::SelectRoom(r.jid.clone()));
-            items.push(super::identity::instance(item.into(), ("room-entry", r.jid.clone())));
+            let item: Element<'_, Message> = if compact {
+                compact_tip(entry(pill(active, r.unread), room_tile(&r.title, &r.jid), active, r.unread,
+                    Message::SelectRoom(r.jid.clone())).into(), format!("#{}", r.title))
+            } else {
+                let label = row![room_tile(&r.title, &r.jid), name(&r.title, r.unread)].spacing(GAP).align_y(iced::Alignment::Center);
+                entry(pill(active, r.unread), label, active, r.unread, Message::SelectRoom(r.jid.clone())).into()
+            };
+            items.push(super::identity::instance(item, ("room-entry", r.jid.clone())));
         }
     }
 
@@ -175,6 +227,18 @@ fn rooms(state: &Snack) -> iced::widget::Scrollable<'_, Message>
             Some(crate::app::RoomConnection::Joining) => "Joining…",
             _ => "Waiting for connection…",
         };
+        if compact {
+            // A dimmed tile; a failed one retries on click.
+            let mut btn = button(container(slot(text(parts::initials(jid.split('@').next().unwrap_or(jid))).size(10).line_height(1.)
+                .color(if failed { palette::danger() } else { palette::faint() }))).center_y(Fill))
+                .width(Fill).height(ROW).padding([0., INSET]).style(style::sidebar_entry(false, false));
+            if failed && !state.reconnecting && state.xmpp_cmd_tx.is_some() {
+                btn = btn.on_press(Message::ScopedRoomRetry(state.room_retry_context(jid)));
+            }
+            let item = compact_tip(row![Space::new().width(GUTTER), btn].into(), format!("{jid} · {status}"));
+            items.push(super::identity::instance(item, ("pending-room-entry", state.room_retry_context(jid))));
+            continue;
+        }
         let mut lines = column![
             text(*jid).size(14).color(palette::muted()).wrapping(Wrapping::Glyph),
             text(status).size(11).color(if failed { palette::danger() } else { palette::faint() }),
@@ -186,26 +250,31 @@ fn rooms(state: &Snack) -> iced::widget::Scrollable<'_, Message>
             }
             lines = lines.push(retry);
         }
-        let entry = row![Space::new().width(GUTTER), container(row![hash_icon(false), lines].spacing(GAP)).padding([6., INSET])];
+        let entry = row![Space::new().width(GUTTER), container(row![hash_icon(), lines].spacing(GAP)).padding([6., INSET])];
         items.push(super::identity::instance(entry.into(), ("pending-room-entry", state.room_retry_context(jid))));
     }
     list(items, "sidebar-rooms")
 }
 
-fn chats(state: &Snack) -> iced::widget::Scrollable<'_, Message>
+fn chats(state: &Snack, compact: bool) -> iced::widget::Scrollable<'_, Message>
 {
     let mut items: Vec<Element<'_, Message>> = Vec::new();
     for (i, c) in state.chats.iter().enumerate()
     {
         let active = state.active == Some(Selection::Chat(i));
-        let label = row![slot(avatar(&c.title, &c.jid, ICON)), name(&c.title, c.unread)].spacing(GAP).align_y(iced::Alignment::Center);
-        let item = entry(pill(active, c.unread), label, active, c.unread, Message::SelectChat(c.jid.clone()));
-        items.push(super::identity::instance(item.into(), ("chat-entry", c.jid.clone())));
+        let item: Element<'_, Message> = if compact {
+            compact_tip(entry(pill(active, c.unread), slot(avatar(&c.title, &c.jid, ICON)), active, c.unread,
+                Message::SelectChat(c.jid.clone())).into(), c.title.clone())
+        } else {
+            let label = row![slot(avatar(&c.title, &c.jid, ICON)), name(&c.title, c.unread)].spacing(GAP).align_y(iced::Alignment::Center);
+            entry(pill(active, c.unread), label, active, c.unread, Message::SelectChat(c.jid.clone())).into()
+        };
+        items.push(super::identity::instance(item, ("chat-entry", c.jid.clone())));
     }
 
     // Closed direct conversations stay reachable under a collapsed Earlier
     // list, most recently active first, so closing never loses a contact.
-    if !state.earlier_chats.is_empty()
+    if !state.earlier_chats.is_empty() && !compact
     {
         let arrow = if state.show_earlier_chats { "\u{25BE}" } else { "\u{25B8}" };
         let label = row![
@@ -254,20 +323,9 @@ fn footer(state: &Snack) -> Element<'_, Message>
         Some(bare) => bare.split('@').next().unwrap_or(bare).to_string(),
         None => "Not connected".to_string(),
     };
-    let dot = if state.reconnecting { palette::warning() }
-        else if jid.is_some() { iced::Color::from_rgb8(0xA3, 0xBE, 0x8C) } else { palette::faint() };
+    let dot = presence(state);
 
-    // The avatar with a presence dot on its corner, ringed in the footer color.
-    let ring = palette::sidebar_footer();
-    let presence = container(Space::new().width(10).height(10)).style(move |_| container::Style {
-        background: Some(dot.into()),
-        border: iced::Border { color: ring, width: 2., radius: 5.0.into() },
-        ..Default::default()
-    });
-    let badge = iced::widget::stack![
-        avatar(&name, bare.as_deref().unwrap_or(""), FOOTER_AVATAR),
-        container(presence).width(FOOTER_AVATAR + 2.).height(FOOTER_AVATAR + 2.).align_right(FOOTER_AVATAR + 2.).align_bottom(FOOTER_AVATAR + 2.),
-    ];
+    let badge = parts::with_dot(avatar(&name, bare.as_deref().unwrap_or(""), FOOTER_AVATAR), FOOTER_AVATAR, dot, palette::sidebar_footer());
     let who = column![
         text(name).size(13).font(SEMIBOLD).color(palette::text()).wrapping(Wrapping::None),
         text(bare.clone().unwrap_or_default()).size(11).color(palette::muted()).wrapping(Wrapping::None),
@@ -299,4 +357,16 @@ fn footer(state: &Snack) -> Element<'_, Message>
             .id("sidebar-credential-notice").height(Length::Shrink)).max_height(96.0).width(Fill));
     }
     container(body).width(Fill).padding(Padding { top: 10., right: RIGHT, bottom: 10., left: FOOTER_X }).style(style::sidebar_footer).into()
+}
+
+/// The collapsed footer: your avatar where it sits when expanded; clicking
+/// it opens the full sidebar with the account actions.
+fn compact_footer(state: &Snack) -> Element<'_, Message>
+{
+    let bare = state.own_jid().map(|jid| jid.split('/').next().unwrap_or(&jid).to_string()).unwrap_or_default();
+    let name = bare.split('@').next().unwrap_or(&bare).to_string();
+    let me = button(parts::with_dot(avatar(&name, &bare, FOOTER_AVATAR), FOOTER_AVATAR, presence(state), palette::sidebar_footer()))
+        .padding(0).on_press(Message::ToggleSidebar).style(style::bare);
+    let me = parts::tip(me.into(), if bare.is_empty() { "Not connected".into() } else { bare }, iced::widget::tooltip::Position::Right);
+    container(me).width(Fill).padding(Padding { top: 10., right: 0., bottom: 10., left: FOOTER_X }).style(style::sidebar_footer).into()
 }
