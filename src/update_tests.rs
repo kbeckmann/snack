@@ -5009,7 +5009,7 @@ fn catchup_checkpoint_limits_restarts_to_the_missing_server_time_range() {
     h.insert("alice@example", "alice", "old server message", old, true, Some("old")).unwrap();
     h.insert("alice@example", "alice", "skewed local receipt", old + chrono::Duration::days(365), false, Some("live")).unwrap();
     // Model an existing installation before the checkpoint schema existed.
-    rusqlite::Connection::open(&path).unwrap().execute_batch("DROP TABLE archive_sync").unwrap();
+    crate::sqlite::Connection::open(&path).unwrap().execute_batch("DROP TABLE archive_sync").unwrap();
     drop(h);
     for restart in [false, true] {
         let mut s = state();
@@ -6056,7 +6056,7 @@ fn one_blocked_outbox_cleanup_does_not_starve_other_delivered_messages() {
         // The existing HashSet traversal always encounters this retained row
         // first, reproducing starvation independently of randomized hash order.
         let blocked_id = s.pending_outbox_deletes.iter().next().unwrap().1;
-        let db = rusqlite::Connection::open(storage::history_path().unwrap()).unwrap();
+        let db = crate::sqlite::Connection::open(storage::history_path().unwrap()).unwrap();
         db.execute_batch(&format!("CREATE TRIGGER snack_test_block_cleanup BEFORE DELETE ON outbox
             WHEN OLD.id = {blocked_id} BEGIN SELECT RAISE(FAIL, 'one cleanup unavailable'); END;")).unwrap();
         if detached { s.connected_jid = None; }
@@ -10442,7 +10442,7 @@ fn corrected_message_times_reorder_find_hits_without_changing_focus_or_conversat
 #[test]
 fn blocked_detached_delivery_reports_do_not_starve_received_history()
 {
-    struct BlockReports(rusqlite::Connection);
+    struct BlockReports(crate::sqlite::Connection);
     impl Drop for BlockReports {
         fn drop(&mut self) { let _ = self.0.execute_batch("DROP TRIGGER IF EXISTS snack_test_block_reports"); }
     }
@@ -10453,7 +10453,7 @@ fn blocked_detached_delivery_reports_do_not_starve_received_history()
         let old = storage::open_history("old@example", Some("old@example")).unwrap();
         let outgoing: Vec<_> = (0..HISTORY_RETRY_BATCH).map(|i|
             old.enqueue_outbox_message("alice@example", false, &format!("queued-{pending_errors}-{i}")).unwrap()).collect();
-        let db = rusqlite::Connection::open(storage::history_path().unwrap()).unwrap();
+        let db = crate::sqlite::Connection::open(storage::history_path().unwrap()).unwrap();
         db.execute_batch("CREATE TRIGGER snack_test_block_reports BEFORE UPDATE OF error ON outgoing_messages
             BEGIN SELECT RAISE(FAIL, 'delivery report storage unavailable'); END;").unwrap();
         let blocked = BlockReports(db);
@@ -10541,7 +10541,7 @@ fn active_delivery_report_recovery_yields_between_batches()
 #[test]
 fn active_rejection_retry_reaches_writable_rows_without_reordering_notices()
 {
-    struct BlockReports(rusqlite::Connection);
+    struct BlockReports(crate::sqlite::Connection);
     impl Drop for BlockReports {
         fn drop(&mut self) { let _ = self.0.execute_batch("DROP TRIGGER IF EXISTS snack_test_block_report_prefix"); }
     }
@@ -10554,7 +10554,7 @@ fn active_rejection_retry_reaches_writable_rows_without_reordering_notices()
         s.record_rejected_send(queued.id, queued.conversation, queued.body, "refused".into(), false);
     }
     let tokens: Vec<_> = s.rejected_sends.iter().map(|send| send.token).collect();
-    let db = rusqlite::Connection::open(storage::history_path().unwrap()).unwrap();
+    let db = crate::sqlite::Connection::open(storage::history_path().unwrap()).unwrap();
     db.execute_batch(&format!("CREATE TRIGGER snack_test_block_report_prefix BEFORE UPDATE OF error ON outgoing_messages
         WHEN OLD.outbox_id <= {HISTORY_RETRY_BATCH} BEGIN SELECT RAISE(FAIL, 'blocked report prefix'); END;")).unwrap();
     let blocked = BlockReports(db);
@@ -10645,7 +10645,7 @@ fn detached_retries_rotate_between_busy_accounts()
 #[test]
 fn detached_retries_pass_blocked_reports_without_sharing_active_cursors()
 {
-    struct BlockReport(rusqlite::Connection);
+    struct BlockReport(crate::sqlite::Connection);
     impl Drop for BlockReport {
         fn drop(&mut self) { let _ = self.0.execute_batch("DROP TRIGGER IF EXISTS snack_test_block_one_report"); }
     }
@@ -10669,7 +10669,7 @@ fn detached_retries_pass_blocked_reports_without_sharing_active_cursors()
                 s.record_rejected_send(send.id, send.conversation.clone(), send.body.clone(), "refused".into(), false);
             }
         }
-        let db = rusqlite::Connection::open(storage::history_path().unwrap()).unwrap();
+        let db = crate::sqlite::Connection::open(storage::history_path().unwrap()).unwrap();
         db.execute_batch(&format!("CREATE TRIGGER snack_test_block_one_report BEFORE UPDATE OF error ON outgoing_messages
             WHEN OLD.outbox_id = {} BEGIN SELECT RAISE(FAIL, 'one blocked report'); END;", blocked_send.id)).unwrap();
         let blocked = BlockReport(db);
@@ -11425,7 +11425,7 @@ fn real_history_frames() {
     use iced::advanced::Renderer as _;
     let Some(path) = std::env::var_os("SNACK_BENCH_DB") else { return; };
     let history = History::open(std::path::Path::new(&path)).unwrap();
-    let listing = rusqlite::Connection::open_with_flags(std::path::Path::new(&path), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let listing = crate::sqlite::Connection::open_with_flags(std::path::Path::new(&path), crate::sqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let mut conversations: Vec<String> = listing.prepare("SELECT conversation FROM messages GROUP BY conversation ORDER BY max(ts) DESC")
         .unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
     conversations.truncate(8);

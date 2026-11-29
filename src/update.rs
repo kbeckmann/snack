@@ -71,10 +71,10 @@ fn stored_error_target(history: &History, error: &crate::app::PendingMessageErro
 // conflicting alias instead of retaining an unrecoverable pending write.
 fn store_own_direct_copy(history: &History, conversation: &str, body: &str, origin: &str,
     received: chrono::DateTime<chrono::Utc>, stanza_id: Option<&str>, delayed: bool)
-    -> rusqlite::Result<Option<(storage::history::StoredMessage, Vec<i64>)>>
+    -> crate::sqlite::Result<Option<(storage::history::StoredMessage, Vec<i64>)>>
 {
     match history.reconcile_own_direct_copy(conversation, body, origin, received, stanza_id, delayed) {
-        Err(rusqlite::Error::InvalidQuery) if stanza_id.is_some() =>
+        Err(crate::sqlite::Error::InvalidQuery) if stanza_id.is_some() =>
             history.reconcile_own_direct_copy(conversation, body, origin, received, None, delayed),
         result => result,
     }
@@ -85,17 +85,17 @@ fn store_own_direct_copy(history: &History, conversation: &str, body: &str, orig
 // must not prevent exact-origin delivery confirmation or overwrite its owner.
 fn store_own_room_copy(history: &History, conversation: &str, nick: &str, body: &str, origin: &str,
     received: chrono::DateTime<chrono::Utc>, stanza_id: Option<&str>)
-    -> rusqlite::Result<Option<(storage::history::StoredMessage, Vec<i64>, bool)>>
+    -> crate::sqlite::Result<Option<(storage::history::StoredMessage, Vec<i64>, bool)>>
 {
     match history.reconcile_own_room_origin(conversation, nick, body, origin, received, stanza_id) {
-        Err(rusqlite::Error::InvalidQuery) if stanza_id.is_some() =>
+        Err(crate::sqlite::Error::InvalidQuery) if stanza_id.is_some() =>
             history.reconcile_own_room_origin(conversation, nick, body, origin, received, None),
         result => result,
     }
 }
 
 fn store_pending_history(history: &History, pending: &crate::app::PendingHistoryWrite)
-    -> rusqlite::Result<(storage::history::StoredMessage, Vec<i64>)>
+    -> crate::sqlite::Result<(storage::history::StoredMessage, Vec<i64>)>
 {
     if let Some(origin) = &pending.own_origin {
         let found = if pending.own_room_origin {
@@ -120,7 +120,7 @@ fn seed_tail_for(history: &Option<History>, conv: &str, b: &mut dyn Backlog)
 {
     if let Some(h) = history
     {
-        let result = (|| -> rusqlite::Result<_> {
+        let result = (|| -> crate::sqlite::Result<_> {
             let tail = h.load_tail(conv, backlog::LIVE_TAIL_CAP)?;
             let has_older = tail.first().map(|m| h.has_older(conv, m.received.timestamp_millis(), m.id))
                 .transpose()?.unwrap_or(false);
@@ -1235,7 +1235,7 @@ impl Snack
 
     // Page the next older chunk of the active conversation in at the front.
     // Returns whether anything was loaded.
-    fn page_older_active(&mut self) -> rusqlite::Result<bool>
+    fn page_older_active(&mut self) -> crate::sqlite::Result<bool>
     {
         let Some(jid) = self.active_conv_jid() else { return Ok(false); };
         let Some(b) = self.active_backlog() else { return Ok(false); };
@@ -1375,14 +1375,14 @@ impl Snack
 
     // Load the next older page from the local DB into the named conversation's
     // window and prepend it. Returns how many messages were loaded.
-    fn load_older_into(&mut self, jid: &str) -> rusqlite::Result<usize>
+    fn load_older_into(&mut self, jid: &str) -> crate::sqlite::Result<usize>
     {
         let backlog = self.backlog_by_jid(jid);
         let cursor = backlog.and_then(|b| b.local_page_cursor());
         let loaded = backlog.map_or_else(Vec::new, |b| b.loaded_ids());
         let available = backlog.map_or(0, |b| backlog::MAX_LOADED.saturating_sub(b.messages().len()));
         let empty = backlog.is_none_or(|b| b.messages().is_empty());
-        let Some(h) = &self.history else { return Err(rusqlite::Error::InvalidQuery); };
+        let Some(h) = &self.history else { return Err(crate::sqlite::Error::InvalidQuery); };
         if available == 0 {
             let has_older = h.has_unloaded_older(jid, cursor, &loaded)?;
             if let Some(b) = self.backlog_by_jid_mut(jid) { b.set_local_cursor(cursor); b.set_has_older(has_older); }
@@ -1646,7 +1646,7 @@ impl Snack
         // failed read (or a deleted search hit) must preserve the visible log.
         let conv = m.conversation.clone();
         let stored_window = if let Some(h) = &self.history {
-            let result = (|| -> rusqlite::Result<_> {
+            let result = (|| -> crate::sqlite::Result<_> {
                 let ctx = backlog::JUMP_CONTEXT;
                 let window = h.load_window_around(&conv, m.id, ctx, ctx)?;
                 let has_older = window.first().map(|w| h.has_older(&conv, w.received.timestamp_millis(), w.id))
