@@ -181,8 +181,8 @@ fn read_stanza_id(element: &quick_xml::events::BytesStart<'_>) -> Option<StanzaI
     for attr in element.attributes() {
         let attr = attr.ok()?;
         match attr.key.as_ref() {
-            b"id" => id = Some(attr.unescape_value().ok()?.into_owned()),
-            b"by" => by = Some(attr.unescape_value().ok()?.into_owned()),
+            b"id" => id = Some(attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).ok()?.into_owned()),
+            b"by" => by = Some(attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).ok()?.into_owned()),
             _ => {},
         }
     }
@@ -222,7 +222,7 @@ pub(crate) fn parse_origin_id(xml: &str, archive: bool) -> Result<Option<String>
                             for attribute in element.attributes() {
                                 let attribute = attribute.map_err(|error| error.to_string())?;
                                 if attribute.key.as_ref() == b"id" {
-                                    origin = Some(attribute.unescape_value().map_err(|error| error.to_string())?.into_owned()).filter(|value| !value.is_empty());
+                                    origin = Some(attribute.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|error| error.to_string())?.into_owned()).filter(|value| !value.is_empty());
                                 }
                             }
                         }

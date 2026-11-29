@@ -165,7 +165,7 @@ impl PresenceCaps
                                 b"hash" => &mut hash,
                                 _ => continue,
                             };
-                            *target = Some(attr.unescape_value().map_err(|e| e.to_string())?.into_owned());
+                            *target = Some(attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|e| e.to_string())?.into_owned());
                         }
                         let node = node.filter(|value| !value.is_empty()).ok_or("Missing capabilities node")?;
                         let ver = ver.filter(|value| !value.is_empty()).ok_or("Missing capabilities verification string")?;

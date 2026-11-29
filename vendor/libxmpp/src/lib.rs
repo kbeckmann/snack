@@ -1818,7 +1818,7 @@ mod tests
                 let wire = String::from_utf8(read_until_written(&mut server, b"</iq>").await).unwrap();
                 let mut reader = quick_xml::Reader::from_str(&wire);
                 let quick_xml::events::Event::Start(root) = reader.read_event().unwrap() else { panic!("expected outgoing IQ"); };
-                let id = root.try_get_attribute("id").unwrap().unwrap().unescape_value().unwrap().into_owned();
+                let id = root.try_get_attribute("id").unwrap().unwrap().normalized_value(quick_xml::XmlVersion::Explicit1_0).unwrap().into_owned();
                 if let Some(node) = requested { assert!(wire.contains(&format!("node='{}'", quick_xml::escape::escape(node)))); }
                 let namespace = if !namespace_ok { "extension" } else if items { stanza::disco::DISCO_ITEMS_NS } else { stanza::disco::DISCO_INFO_NS };
                 let node = echoed.map(|node| format!(" node='{}'", quick_xml::escape::escape(node))).unwrap_or_default();

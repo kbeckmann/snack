@@ -62,7 +62,7 @@ impl MessageContent
                     let mut attributes = Vec::new();
                     for attr in e.attributes() {
                         let attr = attr.map_err(|e| e.to_string())?;
-                        attributes.push((attr.key.as_ref().to_vec(), attr.unescape_value().map_err(|e| e.to_string())?.into_owned()));
+                        attributes.push((attr.key.as_ref().to_vec(), attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|e| e.to_string())?.into_owned()));
                     }
                     let attribute = |key: &[u8]| attributes.iter().find(|(name, _)| name == key).map(|(_, value)| value.clone());
                     let language = || attribute(b"xml:lang").unwrap_or_else(|| default_language.clone());
