@@ -9,6 +9,8 @@
 
 Local changes:
 
+- `src/gestures.rs`, `src/conversion.rs`: trackpad pinch steps and the phase of each scroll event, which iced's events drop, are passed to Snack through `iced_winit::gestures` for pinch-to-zoom and rubber-band scrolling.
+
 `iced_graphics/` is the complete contents of the published `iced_graphics` 0.14.0 crate, used through `[patch.crates-io]`, with these local changes:
 
 - Release: https://crates.io/crates/iced_graphics/0.14.0
