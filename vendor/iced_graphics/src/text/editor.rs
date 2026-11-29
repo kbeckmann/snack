@@ -202,13 +202,17 @@ impl editor::Editor for Editor {
                 let visual_lines_offset =
                     visual_lines_offset(cursor.line, buffer);
 
-                let line = buffer
+                // Backport of iced-rs/iced#3491: a caret line without a
+                // layout (e.g. outside the viewport after a resize) no longer
+                // panics. 0.14's Editor trait cannot return no selection, so
+                // the caret is reported at the origin and not cached.
+                let Some(layout) = buffer
                     .lines
                     .get(cursor.line)
-                    .expect("Cursor line should be present");
-
-                let layout =
-                    line.layout_opt().expect("Line layout should be cached");
+                    .and_then(|line| line.layout_opt())
+                else {
+                    return Selection::Caret(Point::ORIGIN);
+                };
 
                 let mut lines = layout.iter().enumerate();
 
@@ -718,11 +722,7 @@ impl editor::Editor for Editor {
             .iter()
             .enumerate()
             .find_map(|(i, line)| {
-                let visible_lines = line
-                    .layout_opt()
-                    .as_ref()
-                    .expect("Line layout should be cached")
-                    .len() as i32;
+                let visible_lines = line.layout_opt()?.len() as i32;
 
                 if window > visible_lines {
                     window -= visible_lines;
