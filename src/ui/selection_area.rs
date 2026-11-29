@@ -130,11 +130,17 @@ impl Widget<Message, iced::Theme, iced::Renderer> for SelectionArea<'_> {
         // Iced only paints a selection for focused editors. Paint using a
         // temporary focused state so all selected rows show their ranges,
         // without granting keyboard focus to multiple editors.
+        // A focused editor with no selection would show a caret; the body is
+        // read-only, so paint it unfocused instead.
+        use iced::advanced::widget::operation::Focusable;
+        type State = iced::widget::text_editor::State<iced::advanced::text::highlighter::PlainText>;
         let mut painted_tree;
         let body_tree = if self.selected {
-            use iced::advanced::widget::operation::Focusable;
             painted_tree = Tree::new(&self.content);
-            painted_tree.state.downcast_mut::<iced::widget::text_editor::State<iced::advanced::text::highlighter::PlainText>>().focus();
+            painted_tree.state.downcast_mut::<State>().focus();
+            &painted_tree
+        } else if tree.children[0].state.downcast_ref::<State>().is_focused() {
+            painted_tree = Tree::new(&self.content);
             &painted_tree
         } else {
             &tree.children[0]
