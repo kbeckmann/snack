@@ -98,7 +98,7 @@ This branch retains Snack's exception for expired server certificates. After an 
 
 ## Building and testing
 
-The committed lockfiles provide reproducible dependency resolution. Dependencies are kept to large, widely used projects (iced, tokio, rustls, image, rusqlite, serde, chrono); small helpers are Snack's own code, and a few crates are vendored. The application requires Rust **1.89** or newer and uses a vendored libxmpp **0.3.1** with archive support and additional protocol and lifecycle fixes. See [vendor/README.md](vendor/README.md) for the pristine release checksum, patch scope, and TLS policy.
+The committed lockfiles provide reproducible dependency resolution. Dependencies are kept to foundational, widely used projects (iced, tokio, rustls and ring, image, serde, chrono); SQLite is compiled from `vendor/sqlite`, small helpers are Snack's own code, and a few crates are vendored. [docs/dependencies.md](docs/dependencies.md) explains every package. The application requires Rust **1.89** or newer and uses a vendored libxmpp **0.3.1** with archive support and additional protocol and lifecycle fixes. See [vendor/README.md](vendor/README.md) for the pristine release checksum, patch scope, and TLS policy.
 
 ```sh
 cargo test --locked
