@@ -8,6 +8,8 @@ pub struct Stream
 {
     from: String,
     to: String,
+    // Parsed for Debug output; not otherwise read.
+    #[allow(dead_code)]
     id: Option<String>,
 }
 
@@ -137,6 +139,8 @@ impl Stanza for StartTlsRequest
 #[derive(Deserialize, Debug)]
 pub struct Mechanisms
 {
+    // Parsed for Debug output; not otherwise read.
+    #[allow(dead_code)]
     #[serde(rename = "@xmlns", default)]
     pub xmlns: Option<String>,
     #[serde(rename = "mechanism", default)]

@@ -32,12 +32,17 @@ impl Stanza for Enable
 #[serde(rename = "enabled")]
 pub struct Enabled
 {
+    // Parsed for Debug output; not otherwise read.
+    #[allow(dead_code)]
     #[serde(rename = "@id", default)]
     pub id: Option<String>,
+    #[allow(dead_code)]
     #[serde(rename = "@resume", default)]
     pub resume: Option<String>,
+    #[allow(dead_code)]
     #[serde(rename = "@max", default)]
     pub max: Option<u32>,
+    #[allow(dead_code)]
     #[serde(rename = "@location", default)]
     pub location: Option<String>,
 }
