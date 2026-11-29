@@ -30,7 +30,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 basic-toml = { version = "0.1.10", path = "vendor/basic-toml" }
 unicode-normalization = "0.1.26"
 unicode-properties = { version = "0.1.4", default-features = false, features = ["general-category"] }
-rusqlite = { version = "0.42", features = ["bundled"] }
+# Without the statement cache (hashlink); Snack does not use prepare_cached.
+rusqlite = { version = "0.42", default-features = false, features = ["bundled"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"
