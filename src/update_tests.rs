@@ -6305,14 +6305,14 @@ fn forgetting_login_and_retrying_cleanup_remain_visible_across_restart() {
         s.saved_config.jid = Some(jid.into());
         s.remember_me = true;
         storage::save_password(jid, "test secret").unwrap();
-        storage::fail_next_password_operation(jid, keyring_core::Error::NoStorageAccess(Box::new(std::io::Error::other("locked"))));
+        storage::fail_next_password_operation(jid, "locked");
         let _ = s.update(if connected { Message::ForgetAutoLogin } else { Message::RememberMeToggled(false) });
         assert!(!s.remember_me);
         assert!(s.saved_config.jid.is_none());
         assert!(s.credential_error.is_some());
         assert!(crate::ui::credential_notice(&s).is_some());
         assert!(storage::load().jid.is_none());
-        storage::fail_next_password_operation(jid, keyring_core::Error::NoStorageAccess(Box::new(std::io::Error::other("still locked"))));
+        storage::fail_next_password_operation(jid, "still locked");
         let (mut reopened, _) = Snack::new();
         assert!(!reopened.auto_login_attempt);
         assert!(reopened.password_input.is_empty());
@@ -6333,7 +6333,7 @@ fn locked_saved_login_can_be_retried_without_losing_credentials_or_using_an_edit
     cfg.jid = Some(jid.into());
     storage::save(&cfg).unwrap();
     storage::save_password(jid, "saved secret").unwrap();
-    storage::fail_next_password_operation(jid, keyring_core::Error::NoStorageAccess(Box::new(std::io::Error::other("locked"))));
+    storage::fail_next_password_operation(jid, "locked");
     let (mut s, _) = Snack::new();
     assert!(s.state == AppState::Login);
     assert!(!s.auto_login_attempt);
@@ -6353,7 +6353,7 @@ fn locked_saved_login_can_be_retried_without_losing_credentials_or_using_an_edit
     assert_eq!(s.credential_error.as_deref(), Some("unrelated cleanup warning"));
     // No subscription is run, so no real connection or login is attempted.
     assert!(s.xmpp_cmd_rx.is_some());
-    storage::fail_next_password_operation(jid, keyring_core::Error::NoStorageAccess(Box::new(std::io::Error::other("must not be read while connecting"))));
+    storage::fail_next_password_operation(jid, "must not be read while connecting");
     let _ = s.update(Message::RetrySavedLogin);
     assert!(s.saved_login_error.is_none());
     assert!(storage::load_password(jid).is_err());
@@ -6383,7 +6383,7 @@ fn opting_out_after_a_keyring_read_failure_cannot_be_reversed_by_a_stale_retry()
     cfg.jid = Some(jid.into());
     storage::save(&cfg).unwrap();
     storage::save_password(jid, "saved secret").unwrap();
-    storage::fail_next_password_operation(jid, keyring_core::Error::NoStorageAccess(Box::new(std::io::Error::other("locked"))));
+    storage::fail_next_password_operation(jid, "locked");
     let (mut s, _) = Snack::new();
     assert!(s.saved_login_error.is_some());
     let _ = s.update(Message::RememberMeToggled(false));
@@ -6988,7 +6988,7 @@ fn stale_form_events_and_duplicate_submits_do_not_replace_an_inflight_login() {
     assert_eq!(s.connected_jid.as_deref(), Some(jid));
     assert_eq!(s.pending_save_password.as_deref(), Some("saved secret"));
     assert!(s.auto_login_attempt);
-    storage::fail_next_password_operation(jid, keyring_core::Error::NoStorageAccess(Box::new(std::io::Error::other("no keyring rewrite expected"))));
+    storage::fail_next_password_operation(jid, "no keyring rewrite expected");
     let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::Connected));
     assert!(s.state == AppState::Connected);
     assert!(storage::load_password(jid).is_err()); // The injected error was not consumed by a save.

@@ -90,13 +90,15 @@ Desktop alerts use short, literal text previews and a bounded background queue. 
 
 On macOS, alerts come from Snack when it runs as `snack.app` or once a `snack.app` has been opened on that Mac; otherwise they come from the application that launched Snack, such as your terminal. macOS lists that application under System Settings → Notifications, where **Allow notifications** must be switched on; the first alert's banner only asks for it.
 
+On Linux, alerts are shown with `notify-send` (libnotify), and saved passwords are kept in the Secret Service through `secret-tool` (libsecret); `gdbus` (GLib) tells Snack whether the notification server renders markup. On Windows, alerts are PowerShell toasts and passwords are kept in Credential Manager.
+
 ## TLS policy
 
 This branch retains Snack's exception for expired server certificates. After an expiry error, the verifier repeats full chain and hostname checks at the certificate's expiry boundary, still verifies TLS handshake signatures, and logs a warning on acceptance. This deliberately relaxes current-time certificate validity. The policy is isolated from the protocol extensions so a consumer requiring strict expiry enforcement can omit it.
 
 ## Building and testing
 
-The committed lockfiles provide reproducible dependency resolution. The application requires Rust **1.89** or newer and uses a vendored libxmpp **0.3.1** with archive support and additional protocol and lifecycle fixes. See [vendor/README.md](vendor/README.md) for the pristine release checksum, patch scope, and TLS policy.
+The committed lockfiles provide reproducible dependency resolution. Dependencies are kept to large, widely used projects (iced, tokio, rustls, image, rusqlite, serde, chrono); small helpers are Snack's own code, and a few crates are vendored. The application requires Rust **1.89** or newer and uses a vendored libxmpp **0.3.1** with archive support and additional protocol and lifecycle fixes. See [vendor/README.md](vendor/README.md) for the pristine release checksum, patch scope, and TLS policy.
 
 ```sh
 cargo test --locked
