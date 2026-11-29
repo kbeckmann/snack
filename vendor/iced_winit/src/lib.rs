@@ -28,7 +28,6 @@ pub use winit;
 
 pub mod clipboard;
 pub mod conversion;
-pub mod gestures;
 
 mod error;
 mod proxy;
@@ -279,27 +278,21 @@ where
                 let poll = self.instance.as_mut().poll(&mut self.context);
 
                 match poll {
-                    task::Poll::Pending => match self.receiver.try_recv() {
-                        Ok(control) => match control {
+                    task::Poll::Pending => match self.receiver.try_next() {
+                        Ok(Some(control)) => match control {
                             Control::ChangeFlow(flow) => {
                                 use winit::event_loop::ControlFlow;
 
                                 match (event_loop.control_flow(), flow) {
-                                    // Keep an earlier deadline only while it is
-                                    // still ahead. A passed one makes winit's
-                                    // macOS waker fire continuously; keeping it
-                                    // over every later request (e.g. a cursor
-                                    // blink pushed back by each keystroke) spun
-                                    // the main thread at 100% CPU.
                                     (
                                         ControlFlow::WaitUntil(current),
                                         ControlFlow::WaitUntil(new),
-                                    ) if current < new
-                                        && current > Instant::now() => {}
+                                    ) if current > Instant::now()
+                                        && current < new => {}
                                     (
-                                        ControlFlow::WaitUntil(target),
+                                        ControlFlow::WaitUntil(current),
                                         ControlFlow::Wait,
-                                    ) if target > Instant::now() => {}
+                                    ) if current > Instant::now() => {}
                                     _ => {
                                         event_loop.set_control_flow(flow);
                                     }
@@ -566,10 +559,10 @@ async fn run_instance<P>(
 
     'next_event: loop {
         // Empty the queue if possible
-        let event = match event_receiver.try_recv() {
-            Ok(event) => Some(event),
-            Err(mpsc::TryRecvError::Closed) => None,
-            Err(mpsc::TryRecvError::Empty) => event_receiver.next().await,
+        let event = if let Ok(event) = event_receiver.try_next() {
+            event
+        } else {
+            event_receiver.next().await
         };
 
         let Some(event) = event else {
@@ -794,8 +787,6 @@ async fn run_instance<P>(
                             continue;
                         }
 
-                        let frame_start = Instant::now();
-
                         // Window was resized between redraws
                         if window.surface_version
                             != window.state.surface_version()
@@ -988,7 +979,6 @@ async fn run_instance<P>(
                         window.draw_preedit();
 
                         let present_span = debug::present(id);
-                        let present_start = Instant::now();
                         match current_compositor.present(
                             &mut window.renderer,
                             &mut window.surface,
@@ -998,7 +988,6 @@ async fn run_instance<P>(
                         ) {
                             Ok(()) => {
                                 present_span.finish();
-                                frame_log::record(frame_start, present_start, physical_size.width, physical_size.height);
                             }
                             Err(error) => match error {
                                 compositor::SurfaceError::OutOfMemory => {
@@ -1915,39 +1904,5 @@ fn system_information(
         memory_used,
         graphics_adapter: graphics.adapter,
         graphics_backend: graphics.backend,
-    }
-}
-
-/// Opt-in frame pacing log (Snack local change): with `SNACK_FRAME_LOG=1`,
-/// each presented frame appends "<start ms> <interval ms> <redraw ms>
-/// <present ms> <width> <height>" to
-/// ~/Library/Logs/snack-energy/frames-<pid>.log.
-mod frame_log {
-    use std::io::Write;
-    use std::sync::Mutex;
-    use std::time::Instant;
-
-    struct Log { out: std::io::BufWriter<std::fs::File>, origin: Instant, last: Option<Instant>, frames: u64 }
-
-    static LOG: std::sync::OnceLock<Option<Mutex<Log>>> = std::sync::OnceLock::new();
-
-    pub(crate) fn record(start: Instant, present: Instant, width: u32, height: u32) {
-        let log = LOG.get_or_init(|| {
-            let _enabled = std::env::var_os("SNACK_FRAME_LOG")?;
-            let dir = std::path::PathBuf::from(std::env::var_os("HOME")?).join("Library/Logs/snack-energy");
-            let _ = std::fs::create_dir_all(&dir);
-            let file = std::fs::File::create(dir.join(format!("frames-{}.log", std::process::id()))).ok()?;
-            Some(Mutex::new(Log { out: std::io::BufWriter::new(file), origin: start, last: None, frames: 0 }))
-        });
-        let Some(log) = log else { return; };
-        let Ok(mut log) = log.lock() else { return; };
-        let end = Instant::now();
-        let interval = log.last.map_or(0.0, |last| (start - last).as_secs_f64() * 1e3);
-        let line = format!("{:.3} {:.3} {:.3} {:.3} {width} {height}\n", (start - log.origin).as_secs_f64() * 1e3, interval,
-            (end - start).as_secs_f64() * 1e3, (end - present).as_secs_f64() * 1e3);
-        let _ = log.out.write_all(line.as_bytes());
-        log.last = Some(start);
-        log.frames += 1;
-        if log.frames % 30 == 0 { let _ = log.out.flush(); }
     }
 }
