@@ -24,6 +24,12 @@ Local changes:
 - `src/text/editor.rs`: before a caret motion, a caret at a line end that typing left with `Affinity::After` gets `Affinity::Before`. cosmic-text found no visual row for it and Up jumped to the start.
 - `src/text/editor.rs`: Up and Down move one visual row and keep the caret's x on screen, aiming for the same x across shorter rows, as native text views do. cosmic-text kept a glyph count, so the caret drifted sideways. Every line is laid out, not only the visible ones, so the height and scroll range count all rows. Randomized tests are in the same file.
 
+`basic-toml/` is the complete, unmodified contents of the published `basic-toml` 0.1.10 crate (Snack's settings file format), used as a path dependency.
+
+- Release: https://crates.io/crates/basic-toml/0.1.10
+- Archive SHA-256: `ba62675e8242a4c4e806d12f11d136e626e6c8361d6b829310732241652a178a`
+- License: MIT or Apache-2.0; retained in `basic-toml/LICENSE-MIT` and `basic-toml/LICENSE-APACHE`.
+
 `libxmpp/` is the complete, unmodified contents of the published `libxmpp` 0.3.1 crate at its import commit. Subsequent commits carry Snack's protocol extensions separately.
 
 - Release: https://crates.io/crates/libxmpp/0.3.1
