@@ -26,7 +26,7 @@ Local changes:
 - `src/text/editor.rs`: Up and Down move one visual row and keep the caret's x on screen, aiming for the same x across shorter rows, as native text views do. cosmic-text kept a glyph count, so the caret drifted sideways. Every line is laid out, not only the visible ones, so the height and scroll range count all rows. Randomized tests are in the same file.
 - `src/image.rs`, `Cargo.toml`: images are turned upright from the decoder's own EXIF orientation (`image` 0.25), which replaces the `kamadak-exif` dependency.
 
-`basic-toml/` is the complete, unmodified contents of the published `basic-toml` 0.1.10 crate (Snack's settings file format), used as a path dependency.
+`basic-toml/` is the complete contents of the published `basic-toml` 0.1.10 crate (Snack's settings file format), used as a path dependency, with one local change: `src/de.rs` and `src/tokens.rs` no longer use the deprecated `std::f64` module constants or an elided `Cow` lifetime, which current Rust warns about.
 
 - Release: https://crates.io/crates/basic-toml/0.1.10
 - Archive SHA-256: `ba62675e8242a4c4e806d12f11d136e626e6c8361d6b829310732241652a178a`
