@@ -22,6 +22,15 @@ Local changes:
 
 Backported fixes:
 
+`iced_wgpu/` is the complete, unmodified contents of the published `iced_wgpu` 0.14.0 crate, used through `[patch.crates-io]` to carry fixes backported from iced's development branch. Subsequent commits carry them separately.
+
+- Release: https://crates.io/crates/iced_wgpu/0.14.0
+- Source: https://github.com/iced-rs/iced/tree/3997291f318a8bc06fa522f5579836fb3feb94df/wgpu
+- Archive SHA-256: `ff144a999b0ca0f8a10257934500060240825c42e950ec0ebee9c8ae30561c13`
+- License: MIT (see the iced repository).
+
+Backported fixes:
+
 `iced_graphics/` is the complete contents of the published `iced_graphics` 0.14.0 crate, used through `[patch.crates-io]`, with these local changes:
 
 - Release: https://crates.io/crates/iced_graphics/0.14.0
