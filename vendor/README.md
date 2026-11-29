@@ -13,6 +13,7 @@ Local changes:
 - `src/lib.rs`: opt-in frame pacing log. With `SNACK_FRAME_LOG=1` (e.g. `open --env SNACK_FRAME_LOG=1 snack.app`), each presented frame appends `<start ms> <interval ms> <redraw ms> <present ms> <width> <height>` to `~/Library/Logs/snack-energy/frames-<pid>.log`.
 - `src/lib.rs`: the event loop polls its channels with `try_recv` instead of the deprecated `try_next`; a closed channel still ends the loop.
 - `src/lib.rs`, `src/window.rs`: a surface that keeps failing to present (lost, outdated or other errors) is recovered at most once a second, without requesting redraws in between, instead of redrawing every window on every frame. Backport of iced-rs/iced#3478 (upstream 0e911834a42a), adapted to 0.14's error variants.
+- `src/lib.rs`: a redraw that leaves the interface outdated (widgets invalidated without a message) rebuilds it before drawing again. Backport of iced-rs/iced#3444 (upstream 8d1955dc1092).
 
 `iced_runtime/` is the complete, unmodified contents of the published `iced_runtime` 0.14.0 crate, used through `[patch.crates-io]` to carry fixes backported from iced's development branch. Subsequent commits carry them separately.
 
