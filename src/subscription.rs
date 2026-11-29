@@ -119,7 +119,7 @@ pub(crate) fn scope_shortcut(context: crate::message::ShortcutContext, message: 
 
 // Keyboard subscription identity follows the conversation view, so a queued
 // close shortcut cannot be retargeted after a selection/account transition.
-pub(crate) fn keyboard_event(context: uuid::Uuid, event: iced::keyboard::Event) -> Message {
+pub(crate) fn keyboard_event(context: crate::uuid::Uuid, event: iced::keyboard::Event) -> Message {
     if let iced::keyboard::Event::KeyPressed { key, modifiers, .. } = event
     {
         if key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab)

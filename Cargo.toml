@@ -25,7 +25,8 @@ tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "sync", "
 chrono = "0.4.45"
 log = "0.4.33"
 sha2 = "0.11"
-uuid = { version = "1", features = ["v4"] }
+# The OS random generator, for src/uuid.rs (libxmpp uses the same crate).
+getrandom = "0.4"
 serde = { version = "1.0.229", features = ["derive"] }
 basic-toml = { version = "0.1.10", path = "vendor/basic-toml" }
 unicode-normalization = "0.1.26"

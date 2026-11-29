@@ -71,7 +71,7 @@ pub struct RoomOperation
 
 impl RoomOperation
 {
-    pub fn new() -> Self { Self { id: uuid::Uuid::new_v4().to_string(), current: Arc::new(std::sync::atomic::AtomicBool::new(true)) } }
+    pub fn new() -> Self { Self { id: crate::uuid::Uuid::new_v4().to_string(), current: Arc::new(std::sync::atomic::AtomicBool::new(true)) } }
     pub fn is_current(&self) -> bool { self.current.load(std::sync::atomic::Ordering::SeqCst) }
     pub fn cancel(&self) { self.current.store(false, std::sync::atomic::Ordering::SeqCst); }
 }
