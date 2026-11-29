@@ -106,6 +106,8 @@ cargo test --manifest-path vendor/libxmpp/Cargo.toml --locked --target-dir targe
 cargo build --release --locked
 ```
 
+From macOS, `sh scripts/check-other-targets.sh` type-checks the Linux and Windows builds, tests included, after `rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-msvc`.
+
 The library suite includes local loopback socket tests; no XMPP account is needed. App tests cover history migration and deduplication, paging and reconnect recovery, draft preservation, undo keyboard dispatch, and cross-message pointer selection and rendering. Unit-test configuration is isolated from the user's saved account and drafts.
 
 On macOS, package the release build with:
