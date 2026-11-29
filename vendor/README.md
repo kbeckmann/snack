@@ -66,6 +66,7 @@ cargo test --manifest-path vendor/libxmpp/Cargo.toml --locked --target-dir targe
 
 - XEP-0313 archive queries, archive events, and RSM pagination. Archive IQs use the shared counted writer; results and completion stanzas participate in XEP-0198 counters before archive routing.
 - XEP-0359 stanza IDs on room and direct messages, selected by the assigning room/account JID for stable archive deduplication.
+- SHA-1, SHA-256, SHA-512 and HMAC (SCRAM, entity capabilities, tests) come from `ring`, which rustls already uses, instead of the `sha1`, `sha2` and `hmac` crates.
 
 The vendored code also changes XML framing and namespace handling, TLS/SASL and binding validation, server stream-error handling, IQ reply authority and cancellation, room lifecycle management, discovery/capability replies, and stream-management acknowledgement validation. Message sends can wait for a covering stream acknowledgement or a legacy server ping round trip. These changes go beyond the two archive extensions above; compare against the import commit when reviewing or extracting patches.
 

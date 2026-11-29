@@ -64,14 +64,13 @@ fn unicode32_normalization_input(password: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
 
     #[test]
     fn frozen_bidi_properties_match_independent_unicode32_for_every_scalar() {
         // Python's frozen RFC3454 stringprep.in_table_d1/in_table_d2 predicates,
         // encoded as 2/1/0 for each Unicode scalar in ascending order.
         let classes: Vec<u8> = (0..=0x10FFFF).filter_map(char::from_u32).map(bidi_property).collect();
-        let digest: String = Sha256::digest(&classes).iter().map(|byte| format!("{byte:02x}")).collect();
+        let digest: String = ring::digest::digest(&ring::digest::SHA256, &classes).as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
         assert_eq!(digest,
             "c4d2b34e93a1a693245b05a67648837694f0d68ab41120bddad98b17a76c5ae3");
     }
@@ -81,20 +80,20 @@ mod tests {
         // Python Unicode3.2 NFKC and RFC3454 tables, with the existing
         // space-mapping-before-removal order. Each result is encoded as a
         // big-endian u32 byte length and UTF8, or FFFFFFFF for rejection.
-        let mut fingerprint = Sha256::new();
+        let mut fingerprint = ring::digest::Context::new(&ring::digest::SHA256);
         let mut accepted = 0;
         for ch in (0..=0x10FFFF).filter_map(char::from_u32) {
             let input = ch.to_string();
             match password(&input) {
                 Ok(text) => {
-                    fingerprint.update((text.len() as u32).to_be_bytes());
+                    fingerprint.update(&(text.len() as u32).to_be_bytes());
                     fingerprint.update(text.as_bytes());
                     accepted += 1;
                 }
-                Err(()) => fingerprint.update(u32::MAX.to_be_bytes()),
+                Err(()) => fingerprint.update(&u32::MAX.to_be_bytes()),
             }
         }
-        let digest: String = fingerprint.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+        let digest: String = fingerprint.finish().as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
         assert_eq!(accepted, 94_963);
         assert_eq!(digest, "c235d6411cfb25deccfb7d94b542a39b414b41c338317dd3fad270e2a9c058ed");
     }

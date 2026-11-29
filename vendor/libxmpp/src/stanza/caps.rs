@@ -1,7 +1,6 @@
 use super::Stanza;
 use crate::DiscoInfo;
 use base64::{ Engine, engine::general_purpose::STANDARD as BASE64 };
-use sha1::{ Sha1, Digest };
 use serde::Deserialize;
 
 /// XML namespace for [XEP-0115](https://xmpp.org/extensions/xep-0115.html)
@@ -59,9 +58,8 @@ pub(crate) fn verification_string(info: &DiscoInfo) -> String
 /// features.
 pub(crate) fn compute_ver(info: &DiscoInfo) -> String
 {
-    let mut hasher = Sha1::new();
-    hasher.update(verification_string(info).as_bytes());
-    return BASE64.encode(hasher.finalize());
+    let digest = ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, verification_string(info).as_bytes());
+    return BASE64.encode(digest.as_ref());
 }
 
 /// Build the bare `<c/>` entity-capabilities element for embedding in a presence

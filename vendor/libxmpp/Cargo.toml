@@ -38,9 +38,6 @@ path = "src/lib.rs"
 [dependencies.base64]
 version = "0.22.1"
 
-[dependencies.hmac]
-version = "0.13.0"
-
 [dependencies.log]
 version = "0.4.29"
 
@@ -55,17 +52,14 @@ version = "0.4"
 version = "1.0.228"
 features = ["derive"]
 
-[dependencies.sha1]
-version = "0.11.0"
-
-[dependencies.sha2]
-version = "0.11.0"
-
 [dependencies.stringprep]
 version = "0.1.5"
 
 [dependencies.unicode-normalization]
 version = "0.1.26"
+
+[dependencies.ring]
+version = "0.17.14"
 
 [dependencies.tokio]
 version = "1.52.2"

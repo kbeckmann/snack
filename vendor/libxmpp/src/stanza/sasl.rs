@@ -1,20 +1,43 @@
 use base64::{ Engine, engine::general_purpose::STANDARD as BASE64 };
-use hmac::{ Hmac, Mac, EagerHash };
-use hmac::digest::KeyInit;
-use sha1::Sha1;
-use sha2::{ Sha256, Sha512 };
 use quick_xml::{NsReader, name::ResolveResult};
 use quick_xml::events::Event;
 use std::marker::PhantomData;
 
+// Snack local change: SHA and HMAC come from ring, which rustls already
+// uses, instead of the RustCrypto sha1, sha2 and hmac crates.
+pub trait ScramHash
+{
+    fn digest() -> &'static ring::digest::Algorithm;
+    fn hmac() -> ring::hmac::Algorithm;
+}
+
+pub struct Sha1;
+pub struct Sha256;
+pub struct Sha512;
+
+impl ScramHash for Sha1
+{
+    fn digest() -> &'static ring::digest::Algorithm { &ring::digest::SHA1_FOR_LEGACY_USE_ONLY }
+    fn hmac() -> ring::hmac::Algorithm { ring::hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY }
+}
+
+impl ScramHash for Sha256
+{
+    fn digest() -> &'static ring::digest::Algorithm { &ring::digest::SHA256 }
+    fn hmac() -> ring::hmac::Algorithm { ring::hmac::HMAC_SHA256 }
+}
+
+impl ScramHash for Sha512
+{
+    fn digest() -> &'static ring::digest::Algorithm { &ring::digest::SHA512 }
+    fn hmac() -> ring::hmac::Algorithm { ring::hmac::HMAC_SHA512 }
+}
+
 fn hmac_compute<D>(key: &[u8], data: &[u8]) -> Vec<u8>
 where
-    D: EagerHash,
+    D: ScramHash,
 {
-    let mut mac = Hmac::<D>::new_from_slice(key).expect("HMAC accepts any key length");
-    mac.update(data);
-
-    return mac.finalize().into_bytes().to_vec();
+    return ring::hmac::sign(&ring::hmac::Key::new(D::hmac(), key), data).as_ref().to_vec();
 }
 
 // A hostile server controls this value. Bound synchronous password derivation so
@@ -47,7 +70,7 @@ fn scram_attributes(message: &str) -> Result<Vec<(u8, &str)>, String>
 
 fn pbkdf2<D>(password: &[u8], salt: &[u8], iterations: u32) -> Vec<u8>
 where
-    D: EagerHash,
+    D: ScramHash,
 {
     let mut salt_block = salt.to_vec();
     salt_block.extend_from_slice(&1u32.to_be_bytes());
@@ -104,7 +127,7 @@ pub(crate) fn random_alphanumeric(length: usize) -> String
 
 impl<D> ScramClient<D>
 where
-    D: EagerHash,
+    D: ScramHash,
 {
     pub fn new(username: &str, password: &str, mechanism_name: &'static str) -> Self
     {
@@ -167,7 +190,7 @@ where
         self.salted_password = pbkdf2::<D>(password.as_bytes(), &salt, iterations);
 
         let client_key = hmac_compute::<D>(&self.salted_password, b"Client Key");
-        let stored_key = D::digest(&client_key).to_vec();
+        let stored_key = ring::digest::digest(D::digest(), &client_key).as_ref().to_vec();
 
         let client_final_without_proof = format!("c=biws,r={}", server_nonce);
 
@@ -200,10 +223,7 @@ where
         }
         let server_sig = BASE64.decode(sig_b64).map_err(|e| e.to_string())?;
         let server_key = hmac_compute::<D>(&self.salted_password, b"Server Key");
-        let mut verifier = Hmac::<D>::new_from_slice(&server_key)
-            .expect("HMAC accepts any key length");
-        verifier.update(self.auth_message.as_bytes());
-        verifier.verify_slice(&server_sig)
+        ring::hmac::verify(&ring::hmac::Key::new(D::hmac(), &server_key), self.auth_message.as_bytes(), &server_sig)
             .map_err(|_| "Server signature verification failed".to_string())?;
 
         return Ok(());
@@ -212,7 +232,7 @@ where
 
 impl<D> ScramAuth for ScramClient<D>
 where
-    D: EagerHash + Send,
+    D: ScramHash + Send,
 {
     fn auth_xml(&mut self) -> String
     {
@@ -547,7 +567,7 @@ mod tests
 
     #[test]
     fn all_scram_hashes_prepare_passwords_without_case_folding() {
-        fn check<D: EagerHash>() {
+        fn check<D: ScramHash>() {
             let proof = |password: &str| {
                 let mut client = ScramClient::<D>::new("user", password, "test");
                 client.nonce = "client".into();
