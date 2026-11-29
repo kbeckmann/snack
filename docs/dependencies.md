@@ -20,25 +20,29 @@ Distinct packages built per target, Snack itself not counted.
 
 The first sweep had already cut macOS from 341 crate versions; see docs/compile-times.md.
 
-Vendored crates are counted (they are packages to Cargo) but are Snack's code to maintain.
+Vendored crates are counted (they are packages to Cargo) but are Snack's code to maintain. Those
+Snack changes carry `+patched` versions (e.g. `iced_wgpu 0.14.0+patched`); see vendor/README.md.
 
-## This sweep
+## Recent changes
 
 - **One GPU backend per platform.** iced's `wgpu` feature built Metal, Vulkan, DX12, OpenGL and WebGPU everywhere. With `wgpu-bare`, Snack builds Metal on macOS, DX12 on Windows and Vulkan with an OpenGL fallback on Linux. Windows dropped the Vulkan and OpenGL stacks.
 - **SQLite without rusqlite.** The SQLite amalgamation is vendored and compiled by `build.rs` with rusqlite's bundled options; `src/sqlite.rs` (about 500 lines) covers what the history database uses, with rusqlite's behavior. Gone: rusqlite, libsqlite3-sys, fallible-iterator, fallible-streaming-iterator, vcpkg, and pkg-config outside Linux. Checked against a real history database.
 - **Random numbers from ring.** Snack and libxmpp no longer use getrandom directly; ring's `SystemRandom` was already there for TLS.
+- **iced_winit 0.14.1.** Upstream now has our busy-loop fix; our other patches were replayed.
+- **Fixes backported from iced 0.15.** Dropped input after a closing overlay, CPU spin on GPU surface errors, stale redraws, a text editor crash, HDR surface formats, texture size limits. iced_runtime and iced_wgpu are vendored for this. Pull requests and upstream commits are listed in vendor/README.md.
+- **`+patched` versions** mark vendored crates that differ from their release.
 
 ## Snack's direct dependencies
 
 | Package | Why |
 |---|---|
-| basic-toml | Vendored settings format. |
+| basic-toml | Vendored 0.1.10+patched: settings format. |
 | cc | Compiles vendor/sqlite (direct build dependency). |
 | chrono | Timestamps and local time (direct). |
 | iced | The UI toolkit (direct). |
-| iced_winit | Vendored 0.14.1: gestures, frame log, try_recv. |
+| iced_winit | Vendored 0.14.1+patched: gestures, frame log, try_recv; backports #3478, #3444. |
 | image | Decodes previews (direct). |
-| libxmpp | Vendored XMPP client with Snack's extensions. |
+| libxmpp | Vendored 0.3.1+patched: XMPP client with Snack's extensions. |
 | log | Logging facade used everywhere (direct). |
 | objc2 | Objective-C runtime (direct: notifications, app activation). |
 | objc2-app-kit | AppKit bindings (direct). |
@@ -66,7 +70,7 @@ Each is possible; none is free. Package savings are per platform.
 | Own base64 | base64 | ~60 lines and tests |
 | Own stringprep | stringprep | RFC 3454 tables |
 | Hand-written XML parsing in libxmpp | serde, serde_core, serde_derive (with own settings format, basic-toml too) | 35 stanza types |
-| Newer iced (wgpu off the old `metal` crate) | block, objc, malloc_buf | iced upgrade |
+| iced 0.15 (wgpu 30, cosmic-text 0.19, arboard) | block, objc, malloc_buf, the vendored clipboard crates, duplicate font crates, most backports | Port our iced patches and widgets |
 
 ## TLS, certificates and crypto
 
@@ -106,7 +110,7 @@ The vendored libxmpp client: XML stream parsing, SASL login (base64, SASLprep), 
 | Package | Platforms | Pulled in by | What it is | Downloads | Verdict |
 |---|---|---|---|---|---|
 | base64 | all | libxmpp | encodes and decodes base64 as bytes or utf8 | 2099M | Keep; could be ~60 lines of own code |
-| libxmpp | all | Snack | Vendored XMPP client with Snack's extensions. | 0k | Vendored |
+| libxmpp | all | Snack | Vendored 0.3.1+patched: XMPP client with Snack's extensions. | 0k | Vendored |
 | memchr | all | futures-util, quick-xml | Provides extremely fast (uses SIMD on x86_64, aarch64 and wasm32) routines for 1, 2 or 3 b… | 1847M | Keep |
 | quick-xml | all | libxmpp, wayland-scanner | High performance xml reader and writer | 589M | Keep |
 | stringprep | all | libxmpp | An implementation of the stringprep algorithm | 291M | Keep; RFC 3454 tables are not worth rewriting |
@@ -122,7 +126,7 @@ Settings are TOML through serde; the chat history is SQLite, compiled from vendo
 
 | Package | Platforms | Pulled in by | What it is | Downloads | Verdict |
 |---|---|---|---|---|---|
-| basic-toml | all | Snack | Vendored settings format. | 82M | Vendored |
+| basic-toml | all | Snack | Vendored 0.1.10+patched: settings format. | 82M | Vendored |
 | serde | all | Snack, basic-toml, libxmpp, quick-xml | Settings and XMPP stanza (de)serialization (direct). | 1807M | Keep (direct) |
 | serde_core | all | serde | Serde traits only, with no support for derive -- use the `serde` crate instead | 951M | Keep |
 | serde_derive | all | serde | Macros 1.1 implementation of #[derive(Serialize, Deserialize)] | 1719M | Keep |
@@ -174,7 +178,7 @@ iced is the UI toolkit: widgets, layout, events and rendering. Its parts and the
 | clipboard-win | Windows | window_clipboard | Provides simple way to interact with Windows clipboard. | 84M | Keep |
 | clipboard_macos | macOS | window_clipboard | Vendored. macOS clipboard. | 2M | Vendored |
 | clipboard_wayland | Linux | window_clipboard | Vendored. Wayland clipboard. | 3M | Vendored |
-| clipboard_x11 | Linux | window_clipboard | Vendored. X11 clipboard. | 3M | Option: Wayland-only Linux |
+| clipboard_x11 | Linux | window_clipboard | Vendored 0.4.3+patched: X11 clipboard. | 3M | Option: Wayland-only Linux |
 | error-code | Windows | clipboard-win | Error code | 81M | Keep |
 | futures | all | iced_futures, iced_wgpu | An implementation of futures and streams featuring zero allocations, composability, and it… | 986M | Keep |
 | futures-channel | all | futures, futures-util | Channels for asynchronous communication using futures-rs. | 1140M | Keep |
@@ -190,14 +194,14 @@ iced is the UI toolkit: widgets, layout, events and rendering. Its parts and the
 | iced_core | all | iced, iced_debug, iced_futures … | The essential ideas of iced | 4M | Keep |
 | iced_debug | all | iced, iced_wgpu, iced_winit | A pluggable API for debugging iced applications | 1M | Keep |
 | iced_futures | all | iced, iced_debug, iced_graphics … | Commands, subscriptions, and future executors for iced | 4M | Keep |
-| iced_graphics | all | iced_program, iced_renderer, iced_wgpu | Vendored: clip fix, editor fixes, EXIF via image. | 4M | Vendored |
+| iced_graphics | all | iced_program, iced_renderer, iced_wgpu | Vendored 0.14.0+patched: clip fix, editor fixes, EXIF via image; backport #3491. | 4M | Vendored |
 | iced_program | all | iced_winit | The definition of an iced program | 1M | Keep |
 | iced_renderer | all | iced, iced_widget | The official renderer for iced | 3M | Keep |
-| iced_runtime | all | iced, iced_program | A renderer-agnostic runtime for iced | 3M | Keep |
-| iced_wgpu | all | iced_renderer | A renderer for iced on top of wgpu | 3M | Keep |
+| iced_runtime | all | iced, iced_program | Vendored 0.14.0+patched: backport #3460 (dropped input). | 3M | Vendored |
+| iced_wgpu | all | iced_renderer | Vendored 0.14.0+patched: backports #3508, #3350 (surface format, size limits). | 3M | Vendored |
 | iced_widget | all | iced | The built-in widgets for iced | 3M | Keep |
-| iced_winit | all | Snack, iced | Vendored 0.14.1: gestures, frame log, try_recv. | 4M | Vendored |
-| lilt | all | iced_core | Vendored. Widget animations. | 2M | Vendored |
+| iced_winit | all | Snack, iced | Vendored 0.14.1+patched: gestures, frame log, try_recv; backports #3478, #3444. | 4M | Vendored |
+| lilt | all | iced_core | Vendored 0.8.1+patched: widget animations. | 2M | Vendored |
 | raw-window-handle | all | iced_graphics, iced_runtime, wgpu … | Interoperability library for Rust Windowing applications. | 147M | Keep |
 | rustc-hash | all | cosmic-text, cryoglyph, iced_core … | A speedy, non-cryptographic hashing algorithm used by rustc | 1091M | Keep |
 | slab | all | calloop, futures-util | Pre-allocated storage for a uniform data type | 1206M | Keep |
@@ -289,7 +293,7 @@ wgpu draws the UI through the platform's GPU API: Metal on macOS, DX12 on Window
 | ash | Linux | wgpu-hal | Vulkan bindings for Rust | 57M | Keep |
 | bit-set | all | naga, wgpu-core, wgpu-hal | A set of bits | 565M | Keep |
 | bit-vec | all | bit-set, wgpu-core | A vector of bits | 628M | Keep |
-| block | macOS | metal, wgpu-hal | Vendored. Objective-C blocks for Metal; patched for future Rust. | 48M | Vendored |
+| block | macOS | metal, wgpu-hal | Vendored 0.1.6+patched: Objective-C blocks for Metal; fixed for future Rust. | 48M | Vendored |
 | codespan-reporting | all | naga | Beautiful diagnostic reporting for text-based programming languages | 179M | Keep |
 | document-features | all | wgpu, wgpu-core | Extract documentation for the feature flags from comments in Cargo.toml | 225M | Keep |
 | equivalent | all | indexmap | Traits for key comparison in maps. | 1141M | Keep |
