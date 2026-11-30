@@ -12,7 +12,7 @@
 [package]
 edition = "2018"
 name = "clipboard_x11"
-version = "0.4.3"
+version = "0.4.3+patched"
 authors = ["Héctor Ramón Jiménez <hector0193@gmail.com>"]
 build = false
 autolib = false
