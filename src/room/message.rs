@@ -116,9 +116,41 @@ pub fn mentions(body: &str, nick: &str) -> bool
     false
 }
 
+/// `mentions`, memoized for the view. The chat view rebuilds every visible
+/// row on each frame (inside `responsive`, so during layout too), and folding
+/// non-ASCII bodies cost ~2 ms per keystroke in a busy room. The answer only
+/// depends on the body and the nick, so cache it by their hash.
+pub fn mentions_cached(body: &str, nick: &str) -> bool
+{
+    use std::hash::{Hash, Hasher};
+    thread_local! {
+        static CACHE: std::cell::RefCell<std::collections::HashMap<u64, bool>> = Default::default();
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (body, nick).hash(&mut hasher);
+    let key = hasher.finish();
+    if let Some(hit) = CACHE.with(|cache| cache.borrow().get(&key).copied()) { return hit; }
+    let found = mentions(body, nick);
+    CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        // Bounded: a few screens of history; rebuilding is cheap.
+        if cache.len() >= 8192 { cache.clear(); }
+        cache.insert(key, found);
+    });
+    found
+}
+
 #[cfg(test)]
 mod tests {
-    use super::mentions;
+    use super::{mentions, mentions_cached};
+
+    #[test]
+    fn cached_mentions_agree_with_mentions_per_body_and_nick() {
+        for (body, nick) in [("hello Éva!", "e\u{301}va"), ("hello Éva!", "eva"), ("hej kbeckmann", "kbeckmann"), ("hej kbeckmann", "other")] {
+            assert_eq!(mentions_cached(body, nick), mentions(body, nick));
+            assert_eq!(mentions_cached(body, nick), mentions(body, nick), "second (cached) lookup");
+        }
+    }
 
     #[test]
     fn mentions_recognize_canonical_spellings_and_full_case_equivalence() {
