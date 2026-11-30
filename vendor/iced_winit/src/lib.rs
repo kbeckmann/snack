@@ -30,6 +30,7 @@ pub mod clipboard;
 pub mod conversion;
 pub mod gestures;
 
+mod activation;
 mod error;
 mod perf;
 mod proxy;
@@ -213,6 +214,7 @@ where
                     | winit::event::WindowEvent::Moved(_)
             );
 
+            activation::window_event(&event);
             self.process_event(
                 event_loop,
                 Event::EventLoopAwakened(winit::event::Event::WindowEvent {
@@ -275,6 +277,11 @@ where
                 return;
             }
 
+            let _timer = activation::Timer::start(match &event {
+                Event::EventLoopAwakened(event) => activation::label(event),
+                Event::WindowCreated { .. } => "window created",
+                Event::Exit => "exit",
+            });
             self.sender.start_send(event).expect("Send event");
 
             loop {
@@ -1008,12 +1015,14 @@ async fn run_instance<P>(
                             Ok(()) => {
                                 present_span.finish();
                                 frame_log::record(frame_start, present_start, physical_size.width, physical_size.height);
+                                let acquired = compositor::timing::take_surface_acquired();
+                                activation::presented(present_start, acquired, true);
                                 perf::frame(
                                     perf::Frame {
                                         start: frame_start,
                                         draw: draw_start,
                                         present: present_start,
-                                        acquired: compositor::timing::take_surface_acquired(),
+                                        acquired,
                                         animating,
                                         width: physical_size.width,
                                         height: physical_size.height,
@@ -1021,7 +1030,10 @@ async fn run_instance<P>(
                                     || window.raw.current_monitor()?.refresh_rate_millihertz(),
                                 );
                             }
-                            Err(error) => match error {
+                            Err(error) => match {
+                                activation::presented(present_start, compositor::timing::take_surface_acquired(), false);
+                                error.clone()
+                            } {
                                 compositor::SurfaceError::OutOfMemory => {
                                     // This is an unrecoverable error.
                                     panic!("{error:?}");
