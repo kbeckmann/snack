@@ -21,7 +21,10 @@ const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
 /// A blocked write must trigger reconnect rather than stall the worker forever.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often to compare wall-clock and monotonic time to notice a system sleep.
-const SUSPEND_CHECK_INTERVAL: Duration = Duration::from_secs(2);
+/// Monotonic timers pause during sleep, so this bounds how long after wake a
+/// stale session goes unnoticed. Each tick wakes an idle Snack; at 2 s this
+/// timer was most of its remaining idle wakeups (0.5 of ~0.65/s).
+const SUSPEND_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 /// Wall-clock time beyond monotonic time that counts as a suspend (not jitter).
 const SUSPEND_SLACK: Duration = Duration::from_secs(5);
 /// After a suspend this long the session is replaced rather than probed. The
