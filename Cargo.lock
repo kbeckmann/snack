@@ -4823,5 +4823,9 @@ dependencies = [
 ]
 
 [[patch.unused]]
+name = "iced_graphics"
+version = "0.14.0+patched"
+
+[[patch.unused]]
 name = "iced_winit"
 version = "0.14.1+patched"
