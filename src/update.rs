@@ -4650,7 +4650,10 @@ impl Snack
                 self.transcript_viewport = Some(crate::ui::virtual_rows::Viewport {
                     context: self.composer_id, offset_from_bottom: offset, height: viewport.bounds().height,
                 });
-                let at_bottom = overflow <= 0.0 || offset <= overflow * 0.02;
+                // Only the actual end counts as the bottom. A share of the
+                // overflow is hundreds of pixels in a long conversation, and
+                // scrolling down into it snapped the view to the end.
+                let at_bottom = overflow <= 0.0 || offset <= 1.0;
                 let near_top = overflow > 0.0 && offset >= overflow * 0.92;
                 return self.update_scroll_position(at_bottom, near_top);
             }
