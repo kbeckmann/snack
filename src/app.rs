@@ -340,6 +340,16 @@ pub struct Snack
     // marks conversations swept this session so re-selecting doesn't re-sync.
     pub(crate) mam_catchup: std::collections::HashMap<String, CatchupProgress>,
     pub(crate) mam_caught_up: std::collections::HashSet<String>,
+    // Image previews for links in the shown conversation, by URL, and the
+    // last scan that requested them (conversation, message count, last id).
+    pub(crate) previews: std::collections::HashMap<String, crate::media::Preview>,
+    pub(crate) preview_scan: Option<(String, usize, i64)>,
+    // The full-window image viewer, when open.
+    pub(crate) lightbox: Option<crate::lightbox::Lightbox>,
+    // Animated GIF previews by URL, and whether one is in the shown
+    // conversation (frames are only advanced then).
+    pub(crate) animations: std::collections::HashMap<String, crate::ui::animation::Animation>,
+    pub(crate) animated_in_view: bool,
 }
 
 impl Snack
@@ -464,6 +474,11 @@ impl Snack
             mam_pending: std::collections::HashMap::new(),
             mam_catchup: std::collections::HashMap::new(),
             mam_caught_up: std::collections::HashSet::new(),
+            previews: std::collections::HashMap::new(),
+            preview_scan: None,
+            lightbox: None,
+            animations: std::collections::HashMap::new(),
+            animated_in_view: false,
         }
     }
 
@@ -548,6 +563,11 @@ impl Snack
             mam_pending: std::collections::HashMap::new(),
             mam_catchup: std::collections::HashMap::new(),
             mam_caught_up: std::collections::HashSet::new(),
+            previews: std::collections::HashMap::new(),
+            preview_scan: None,
+            lightbox: None,
+            animations: std::collections::HashMap::new(),
+            animated_in_view: false,
         };
 
         // Use the same guarded path at startup and after the keyring unlocks.
@@ -588,6 +608,6 @@ impl Snack
 
     pub(crate) fn theme(&self) -> Theme
     {
-        return Theme::Nord;
+        return crate::ui::style::theme();
     }
 }

@@ -9,8 +9,14 @@ libxmpp = { version = "0.3.1", path = "vendor/libxmpp" }
 # Defaults minus the thread-pool executor (Snack runs on tokio) and Linux
 # theme detection (Snack uses a fixed theme).
 iced = { version = "0.14.0", default-features = false, features = [
-    "tokio", "advanced", "wgpu", "tiny-skia", "crisp", "web-colors", "x11", "wayland",
+    "tokio", "advanced", "wgpu", "tiny-skia", "crisp", "web-colors", "x11", "wayland", "image",
 ] }
+# Inline image previews: probe and download over HTTPS, make thumbnails.
+reqwest = { version = "=0.12.28", default-features = false, features = ["native-tls"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# The vendored copy (see [patch.crates-io]) also passes trackpad gesture
+# details through to Snack.
+iced_winit = "0.14.0"
 tokio = { version = "1.53.1", features = ["full"] }
 chrono = "0.4.45"
 log = "0.4.33"

@@ -92,6 +92,21 @@ pub enum FindAction { Input(String), Scope(bool), Next, Prev, Close, Retry, Subm
 pub enum JoinFormAction { Input(String), Save(bool), Submit, Cancel }
 
 #[derive(Debug, Clone)]
+pub enum LightboxAction {
+    Open(String),
+    /// Where the clicked thumbnail is on screen, for the opening animation.
+    From(Option<iced::Rectangle>),
+    Resized(iced::Size),
+    Press,
+    Moved(iced::Point),
+    Release,
+    Scroll(iced::mouse::ScrollDelta),
+    Pinch(crate::lightbox::Pinch),
+    Close,
+    Frame,
+}
+
+#[derive(Debug, Clone)]
 pub enum SaveNoticeAction { Retry, KeepOpen, Discard }
 
 #[derive(Debug, Clone)]
@@ -205,6 +220,11 @@ pub enum Message
     // live-tail re-bounding.
     MessagesScrolled(iced::widget::scrollable::Viewport),
     SearchViewport { token: uuid::Uuid, at_bottom: bool },
+    // A link's preview was checked (and downloaded if it is an image).
+    PreviewReady { url: String, preview: crate::media::Preview },
+    Lightbox(LightboxAction),
+    // Redraw to show the next frame of animated GIFs.
+    AnimationTick,
     // Find bar.
     ScopedFind { context: uuid::Uuid, action: FindAction },
     ToggleFind,
