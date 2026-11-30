@@ -130,8 +130,7 @@ async fn ready(path: PathBuf) -> Option<Preview> {
 }
 
 pub fn cache_name(url: &str) -> String {
-    use sha2::Digest;
-    sha2::Sha256::digest(url.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    crate::text::sha256_hex(url.as_bytes())
 }
 
 /// Width and height of an image file, if it is one we can show.

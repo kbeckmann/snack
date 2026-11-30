@@ -208,8 +208,7 @@ impl CatchupProgress {
         if let Some(before) = self.sync.before.clone() { self.remember_cursor(&before); }
     }
     pub fn remember_cursor(&mut self, cursor: &str) -> bool {
-        use sha2::Digest;
-        self.cursors.insert(sha2::Sha256::digest(cursor.as_bytes()).into())
+        self.cursors.insert(crate::text::sha256(cursor.as_bytes()))
     }
 }
 
