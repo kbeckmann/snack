@@ -95,6 +95,14 @@ pub mod palette {
     pub fn find_match() -> Color { rgba(0xEBCB8B, 0.13) }
     pub fn find_current() -> Color { rgba(0xEBCB8B, 0.33) }
     pub fn mention() -> Color { rgba(0xD08770, 0.19) }
+    /// The conversation list, a step darker than the chat, and its footer.
+    pub fn sidebar() -> Color { rgb(0x292E39) }
+    pub fn sidebar_footer() -> Color { rgb(0x242933) }
+    pub fn sidebar_hover() -> Color { rgba(0x434C5E, 0.55) }
+    pub fn sidebar_active() -> Color { rgba(0x4C566A, 0.75) }
+    /// Avatar colors (Nord frost and aurora).
+    pub const AVATARS: [Color; 8] = [rgb(0xBF616A), rgb(0xD08770), rgb(0xC9A55A), rgb(0x8FAE76),
+        rgb(0xB48EAD), rgb(0x5E81AC), rgb(0x6FA8B8), rgb(0x81A1C1)];
 }
 
 /// Snack's theme: Nord colors with the GPUI build's accents.
@@ -137,16 +145,50 @@ pub fn text_button(_theme: &Theme, status: buttons::Status) -> buttons::Style {
     }
 }
 
-/// A sidebar entry: highlighted when it is the open conversation.
-pub fn entry_button(active: bool) -> impl Fn(&Theme, buttons::Status) -> buttons::Style {
-    move |_theme, status| buttons::Style {
-        background: if active { Some(palette::accent_strong().into()) }
-            else if matches!(status, buttons::Status::Hovered | buttons::Status::Pressed) { Some(palette::surface_hover().into()) }
-            else { None },
-        text_color: palette::text(),
-        border: iced::Border { radius: 5.0.into(), ..Default::default() },
+/// A conversation in the sidebar: muted when read, bright when unread,
+/// hovered or open.
+pub fn sidebar_entry(active: bool, unread: bool) -> impl Fn(&Theme, buttons::Status) -> buttons::Style {
+    move |_theme, status| {
+        let hovered = matches!(status, buttons::Status::Hovered | buttons::Status::Pressed);
+        buttons::Style {
+            background: if active { Some(palette::sidebar_active().into()) }
+                else if hovered { Some(palette::sidebar_hover().into()) } else { None },
+            text_color: if active || unread { palette::text() } else if hovered { palette::text_dim() } else { palette::muted() },
+            border: iced::Border { radius: 6.0.into(), ..Default::default() },
+            ..Default::default()
+        }
+    }
+}
+
+/// A small muted button in the sidebar (section "+", account actions).
+pub fn sidebar_action(_theme: &Theme, status: buttons::Status) -> buttons::Style {
+    let hovered = matches!(status, buttons::Status::Hovered | buttons::Status::Pressed);
+    buttons::Style {
+        background: hovered.then(|| palette::sidebar_hover().into()),
+        text_color: if status == buttons::Status::Disabled { palette::faint() } else if hovered { palette::text() } else { palette::muted() },
+        border: iced::Border { radius: 4.0.into(), ..Default::default() },
         ..Default::default()
     }
+}
+
+/// A text-only link in the sidebar: muted, brighter on hover.
+pub fn sidebar_link(_theme: &Theme, status: buttons::Status) -> buttons::Style {
+    buttons::Style {
+        text_color: match status {
+            buttons::Status::Disabled => palette::faint(),
+            buttons::Status::Hovered | buttons::Status::Pressed => palette::text(),
+            _ => palette::muted(),
+        },
+        ..Default::default()
+    }
+}
+
+/// The sidebar column and its account footer.
+pub fn sidebar(_theme: &Theme) -> container::Style {
+    container::Style { background: Some(palette::sidebar().into()), ..Default::default() }
+}
+pub fn sidebar_footer(_theme: &Theme) -> container::Style {
+    container::Style { background: Some(palette::sidebar_footer().into()), ..Default::default() }
 }
 
 /// A panel or bar with a subtle border.
