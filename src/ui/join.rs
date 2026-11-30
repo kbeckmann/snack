@@ -1,5 +1,6 @@
 use iced::{ Element, Fill, Length };
-use iced::widget::{ button, checkbox, column, row, text, text_input, Id };
+use iced::widget::{ checkbox, column, row, text, text_input, Id };
+use crate::ui::style::button;
 
 use crate::{ Message, Snack, JOIN_INPUT_ID };
 
@@ -18,7 +19,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
 
     let mut join_input = text_input("room@conference.example.org", &state.join_input)
         .id(Id::new(JOIN_INPUT_ID))
-        .padding(10)
+        .padding(10).size(14).style(crate::ui::style::field)
         .width(Length::Fixed(400.0));
 
     if !joining
@@ -28,7 +29,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
             .on_submit(Message::JoinRoom);
     }
 
-    let mut save_checkbox = checkbox(state.save_room).label("Save this room");
+    let mut save_checkbox = checkbox(state.save_room).label("Save this room").style(crate::ui::style::checkbox);
 
     if !joining
     {
@@ -47,7 +48,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
         let cancel_btn = button(text("Cancel").size(14))
             .on_press(Message::HideJoinPanel)
             .padding(10)
-            .style(button::text);
+            .style(crate::ui::style::text_button);
         buttons = buttons.push(cancel_btn);
     }
     buttons = buttons.push(join_btn);

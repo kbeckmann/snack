@@ -12,6 +12,9 @@ pub mod members;
 pub mod selection_area;
 pub(crate) mod search_scroll;
 pub(crate) mod virtual_rows;
+pub(crate) mod animation;
+pub(crate) mod lightbox;
+pub(crate) mod rubber_band;
 
 // Keep compact forms centered while letting long errors and recovery controls
 // remain reachable in constrained windows. Scrolling retains the full text.
@@ -28,7 +31,8 @@ pub(crate) fn centered_form<'a>(content: impl Into<iced::Element<'a, crate::Mess
 // Credential warnings survive conversation and connection state changes.
 pub(crate) fn credential_notice(state: &crate::Snack) -> Option<iced::Element<'_, crate::Message>>
 {
-    use iced::widget::{button, column, text};
+    use iced::widget::{column, text};
+    use crate::ui::style::button;
     let pending = !state.saved_config.pending_credential_removals.is_empty();
     let unlocking = state.saved_login_unlock.is_some() && state.state == crate::AppState::Login;
     if state.credential_error.is_none() && !pending && state.saved_login_error.is_none() && !unlocking { return None; }

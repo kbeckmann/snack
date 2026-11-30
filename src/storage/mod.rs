@@ -187,6 +187,14 @@ pub(crate) fn config_path() -> Option<PathBuf>
         .map(|d| d.config_dir().join(CONFIG_FILE));
 }
 
+/// Where downloaded image previews are kept.
+pub(crate) fn cache_dir() -> Option<PathBuf>
+{
+    #[cfg(not(test))]
+    if let Some(dir) = profile_dir() { return Some(dir.join("cache")); }
+    directories::ProjectDirs::from("org", "snack", "snack").map(|d| d.cache_dir().to_path_buf())
+}
+
 // Only call this for dedicated application directories, never a generic
 // parent such as /tmp. Existing installations may have inherited a loose umask.
 pub(crate) fn private_directory(path: &std::path::Path) -> io::Result<()>

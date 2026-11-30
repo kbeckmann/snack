@@ -1,5 +1,6 @@
 use iced::{ Element, Fill, Length };
-use iced::widget::{ button, column, container, row, scrollable, text };
+use iced::widget::{ column, container, row, scrollable, text };
+use crate::ui::style::button;
 
 use crate::{ Message, Selection, Snack };
 use crate::ui::style;
@@ -21,7 +22,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
     let disconnect_btn = button(text("Disconnect").size(11))
         .on_press(Message::Disconnect)
         .padding(4)
-        .style(button::text);
+        .style(crate::ui::style::text_button);
 
     let disconnect_btn = super::identity::instance(disconnect_btn.into(), "account-disconnect");
     let mut action_row = row![disconnect_btn, text("").width(Fill)];
@@ -31,7 +32,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
         let forget_btn = button(text("Remove auto-login").size(11))
             .on_press(Message::ForgetAutoLogin)
             .padding(4)
-            .style(button::text);
+            .style(crate::ui::style::text_button);
         let forget_btn = super::identity::instance(forget_btn.into(), "account-forget");
         action_row = action_row.push(forget_btn);
     }
@@ -45,7 +46,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
         let retry_btn = button(text("Reconnect now").size(11))
             .on_press(Message::ForceReconnect)
             .padding(4)
-            .style(button::text);
+            .style(crate::ui::style::text_button);
 
         let retry_btn = super::identity::instance(retry_btn.into(), "account-reconnect");
         account_row = account_row.push(
@@ -69,7 +70,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
         button(text("+").size(14))
             .on_press(Message::ShowJoinPanel)
             .padding(4)
-            .style(button::text),
+            .style(crate::ui::style::text_button),
     ].align_y(iced::Alignment::Center).width(Fill);
 
     // Group rooms by server.
@@ -120,7 +121,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
                 title_text,
             ].spacing(6).align_y(iced::Alignment::Center);
 
-            let btn_style = if is_active { style::room_button_active } else { button::text };
+            let btn_style = style::entry_button(is_active);
 
             let item = button(label)
                 .on_press(Message::SelectRoom(r.jid.clone()))
@@ -153,7 +154,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
 
     let list = scrollable(
         column(items).spacing(2).width(Fill)
-    ).id("sidebar-rooms")
+    ).id("sidebar-rooms").style(crate::ui::style::scrollbars)
         .height(if state.rooms.is_empty() && unopened.is_empty() { Length::Shrink } else { Fill });
 
     // Chats section.
@@ -178,7 +179,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
             title_text,
         ].spacing(6).align_y(iced::Alignment::Center);
 
-        let btn_style = if is_active { style::room_button_active } else { button::text };
+        let btn_style = style::entry_button(is_active);
 
         let item = button(label)
             .on_press(Message::SelectChat(c.jid.clone()))
@@ -199,7 +200,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
             .on_press(Message::ToggleEarlierChats)
             .width(Fill)
             .padding([4, 6])
-            .style(button::text);
+            .style(crate::ui::style::text_button);
         chat_items.push(super::identity::instance(toggle.into(), ("earlier-chats", String::new())));
         if state.show_earlier_chats
         {
@@ -216,7 +217,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
                     .on_press(Message::ReopenChat(chat.conversation.clone()))
                     .width(Fill)
                     .padding(6)
-                    .style(button::text);
+                    .style(crate::ui::style::text_button);
                 let item = iced::widget::tooltip(item, text(&chat.conversation).size(12), iced::widget::tooltip::Position::Right);
                 chat_items.push(super::identity::instance(item.into(), ("earlier-chat", chat.conversation.clone())));
             }
@@ -225,7 +226,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
 
     let chats_list = scrollable(
         column(chat_items).spacing(2).width(Fill)
-    ).id("sidebar-chats")
+    ).id("sidebar-chats").style(crate::ui::style::scrollbars)
         .height(if state.chats.is_empty() && state.earlier_chats.is_empty() { Length::Shrink } else { Fill });
 
     let content: Element<'_, Message> = container(
@@ -234,7 +235,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
     .width(Length::Fixed(200.0))
     .height(Fill)
     .padding(8)
-    .style(container::bordered_box)
+    .style(crate::ui::style::side_panel)
     .into();
     let channel = state.xmpp_cmd_rx.clone();
     let profile = state.connected_jid.clone();

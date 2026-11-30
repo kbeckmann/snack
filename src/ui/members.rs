@@ -1,5 +1,6 @@
 use iced::{ Element, Fill, Length };
-use iced::widget::{ button, column, container, scrollable, text, tooltip };
+use iced::widget::{ column, container, scrollable, text, tooltip };
+use crate::ui::style::button;
 
 use crate::{ Message, Selection, Snack };
 
@@ -35,7 +36,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
 
             let mut name_btn = button(text(label).size(14))
                 .padding(0)
-                .style(button::text);
+                .style(crate::ui::style::text_button);
 
             if let Some(msg) = on_press
             {
@@ -44,7 +45,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
 
             crate::ui::identity::instance(tooltip(
                 name_btn,
-                container(text(tooltip_text).size(12)).padding(4).style(container::bordered_box),
+                container(text(tooltip_text).size(12)).padding(4).style(crate::ui::style::panel),
                 tooltip::Position::Right,
             ).into(), ("member", u.name.clone(), u.jid.clone()))
         }).collect();
@@ -54,13 +55,13 @@ pub fn view(state: &Snack) -> Element<'_, Message>
                 text(format!("Members ({})", member_count)).size(12),
                 scrollable(
                     column(members).spacing(6).width(Fill)
-                )
+                ).style(crate::ui::style::scrollbars)
             ].spacing(8).width(Fill)
         )
         .width(Length::Fixed(160.0))
         .height(Fill)
         .padding(8)
-        .style(container::bordered_box)
+        .style(crate::ui::style::side_panel)
         .into();
         return crate::ui::identity::instance(panel, ("members", state.composer_id));
     }

@@ -9,7 +9,14 @@ impl Snack
 {
     pub(crate) fn view(&self) -> Element<'_, Message>
     {
-        iced::widget::responsive(move |size| self.view_at_height(size.height)).into()
+        let base: Element<'_, Message> = iced::widget::responsive(move |size| self.view_at_height(size.height)).into();
+        // The lightbox covers everything; the base keeps its place in the
+        // tree so opening it does not reset focus or scrolling.
+        let mut layers = iced::widget::stack![base].width(Fill).height(Fill);
+        if let Some(lightbox) = &self.lightbox {
+            layers = layers.push(ui::lightbox::view(lightbox, self.previews.get(&lightbox.url), self.animations.get(&lightbox.url)));
+        }
+        layers.into()
     }
 
     fn view_at_height(&self, available_height: f32) -> Element<'_, Message>
@@ -34,12 +41,12 @@ impl Snack
         if self.settings_save_error.is_some() || self.pending_close.is_some() {
             let message = self.settings_save_error.as_deref().unwrap_or("Closing is paused until pending changes are saved.");
             let mut controls = row![
-                iced::widget::button(if self.pending_close.is_some() { "Retry save and close" } else { "Retry saving" })
+                crate::ui::style::button(if self.pending_close.is_some() { "Retry save and close" } else { "Retry saving" })
                     .on_press(Message::RetrySettingsSave),
             ].spacing(8);
             if self.pending_close.is_some() {
-                controls = controls.push(iced::widget::button("Keep open").on_press(Message::KeepWindowOpen))
-                    .push(iced::widget::button("Close without saving").on_press(Message::CloseWithoutSaving));
+                controls = controls.push(crate::ui::style::button("Keep open").on_press(Message::KeepWindowOpen))
+                    .push(crate::ui::style::button("Close without saving").on_press(Message::CloseWithoutSaving));
             }
             let prompt = self.pending_close.map(|close| close.token);
             let notice: Element<'_, Message> = iced::widget::container(iced::widget::column![
@@ -71,7 +78,7 @@ impl Snack
             let failure = active_failure.or_else(|| self.room_connections.iter().find(|(_, state)| matches!(state, RoomConnection::Failed(_))));
             if let Some((jid, RoomConnection::Failed(reason))) = failure {
                 let context = self.room_retry_context(jid);
-                let mut retry = iced::widget::button("Retry join");
+                let mut retry = crate::ui::style::button("Retry join");
                 if !self.reconnecting && self.xmpp_cmd_tx.is_some() { retry = retry.on_press(Message::ScopedRoomRetry(context.clone())); }
                 let notice = iced::widget::container(row![
                     iced::widget::text(format!("Could not join {jid}: {reason} Messages will remain queued.")).size(13).style(iced::widget::text::danger).width(Fill),
@@ -88,7 +95,7 @@ impl Snack
             let original: std::sync::Arc<str> = self.message_input.text().into();
             let mut controls = row![iced::widget::text(error).size(13).style(iced::widget::text::danger).width(Fill)];
             if ::xmpp::validate_message_text(&original).is_err() {
-                controls = controls.push(iced::widget::button("Remove control characters").on_press(Message::ScopedComposer {
+                controls = controls.push(crate::ui::style::button("Remove control characters").on_press(Message::ScopedComposer {
                     context: self.composer_id, action: crate::message::ComposerAction::Clean(original.clone()),
                 }));
             }
@@ -98,8 +105,8 @@ impl Snack
         if let Some(send) = rejected {
             let notice = iced::widget::container(row![
                 iced::widget::text(format!("Could not send to {}: {}", send.conversation, send.reason)).size(13).style(iced::widget::text::danger).width(Fill),
-                iced::widget::button("Copy message").on_press(Message::CopyRejectedSend(send.token)),
-                iced::widget::button("Discard").on_press(Message::DiscardRejectedSend(send.token)),
+                crate::ui::style::button("Copy message").on_press(Message::CopyRejectedSend(send.token)),
+                crate::ui::style::button("Discard").on_press(Message::DiscardRejectedSend(send.token)),
             ].spacing(8)).padding(8).width(Fill).into();
             stack = stack.push(ui::identity::instance(notice, ("rejected-send", send.token)));
         }

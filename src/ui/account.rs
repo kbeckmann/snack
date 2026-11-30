@@ -1,5 +1,6 @@
 use iced::{ Element, Fill, Length };
-use iced::widget::{ button, checkbox, column, text, text_input, Id };
+use iced::widget::{ checkbox, column, text, text_input, Id };
+use crate::ui::style::button;
 
 use crate::{ AppState, Message, Snack, ACCOUNT_JID_INPUT_ID, ACCOUNT_PASSWORD_INPUT_ID };
 
@@ -20,13 +21,13 @@ pub fn view(state: &Snack) -> Element<'_, Message>
 
     let mut jid_input = text_input("user@example.org", &state.jid_input)
         .id(Id::new(ACCOUNT_JID_INPUT_ID))
-        .padding(10)
+        .padding(10).size(14).style(crate::ui::style::field)
         .width(Length::Fixed(400.0));
 
     let mut password_input = text_input("Password", &state.password_input)
         .id(Id::new(ACCOUNT_PASSWORD_INPUT_ID))
         .secure(true)
-        .padding(10)
+        .padding(10).size(14).style(crate::ui::style::field)
         .width(Length::Fixed(400.0));
 
     if !connecting
@@ -48,7 +49,7 @@ pub fn view(state: &Snack) -> Element<'_, Message>
         text("Connect to account").size(18)
     };
 
-    let mut remember_checkbox = checkbox(state.remember_me).label("Auto-login");
+    let mut remember_checkbox = checkbox(state.remember_me).label("Auto-login").style(crate::ui::style::checkbox);
 
     if !connecting
     {

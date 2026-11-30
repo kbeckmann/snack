@@ -1117,6 +1117,101 @@ impl Snack
         }
     }
 
+    // Check links in the shown conversation for image previews. Rescans only
+    // when the conversation or its messages change.
+    fn request_previews(&mut self) -> Task<Message>
+    {
+        let Some(backlog) = self.active_backlog() else { return Task::none(); };
+        let Some(jid) = self.active_conv_jid() else { return Task::none(); };
+        let messages = backlog.messages();
+        let last = messages.iter().rev().find_map(|m| match m { room::message::Message::Chat { id, .. } => Some(*id), _ => None }).unwrap_or(0);
+        let stamp = (jid, messages.len(), last);
+        if self.preview_scan.as_ref() == Some(&stamp) { return Task::none(); }
+        let mut wanted = Vec::new();
+        for message in messages {
+            let room::message::Message::Chat { body, .. } = message else { continue; };
+            for (part, is_url) in crate::ui::chat::parse_urls(body) {
+                if is_url && crate::media::is_web_link(part) && !self.previews.contains_key(part) && !wanted.iter().any(|w| w == part) {
+                    wanted.push(part.to_string());
+                }
+            }
+        }
+        self.preview_scan = Some(stamp);
+        self.animated_in_view = self.conversation_has_animation();
+        let tasks: Vec<_> = wanted.into_iter().map(|url| {
+            self.previews.insert(url.clone(), crate::media::Preview::Pending);
+            let key = url.clone();
+            Task::perform(crate::media::preview(url), move |preview| Message::PreviewReady { url: key.clone(), preview })
+        }).collect();
+        Task::batch(tasks)
+    }
+
+    // Whether an animated GIF is linked in the shown conversation.
+    fn conversation_has_animation(&self) -> bool
+    {
+        if self.animations.is_empty() { return false; }
+        let Some(backlog) = self.active_backlog() else { return false; };
+        backlog.messages().iter().any(|message| match message {
+            room::message::Message::Chat { body, .. } => crate::ui::chat::parse_urls(body).into_iter()
+                .any(|(part, is_url)| is_url && self.animations.contains_key(part)),
+            _ => false,
+        })
+    }
+
+    fn lightbox(&mut self, action: crate::message::LightboxAction) -> Task<Message>
+    {
+        use crate::message::LightboxAction;
+        if let LightboxAction::Open(url) = action {
+            self.lightbox = Some(crate::lightbox::Lightbox::new(url.clone()));
+            // Find the clicked thumbnail on screen to grow the image out of it.
+            return iced::advanced::widget::operate(crate::ui::lightbox::ThumbBounds::new(url));
+        }
+        let Some(lightbox) = self.lightbox.as_mut() else { return Task::none(); };
+        match action {
+            LightboxAction::Open(_) => {}
+            LightboxAction::From(bounds) => lightbox.from = bounds,
+            LightboxAction::Resized(size) => {
+                if let Some(crate::media::Preview::Ready { width, height, .. }) = self.previews.get(&lightbox.url) {
+                    lightbox.layout(size, *width, *height);
+                }
+            }
+            LightboxAction::Press => { let at = lightbox.pointer; lightbox.press(at); }
+            LightboxAction::Moved(at) => lightbox.drag(at),
+            LightboxAction::Release => if lightbox.release() { lightbox.close(); },
+            // As in Preview and Photos: two-finger scrolling pans a zoomed
+            // image; a mouse wheel, or Cmd/Ctrl with the trackpad, zooms.
+            LightboxAction::Scroll(delta) => {
+                let at = lightbox.pointer;
+                match delta {
+                    iced::mouse::ScrollDelta::Pixels { x, y } => {
+                        use iced_winit::gestures::{ scale_factor, wheel_phase, WheelPhase };
+                        // Deltas arrive in physical pixels.
+                        let phase = wheel_phase(x, y);
+                        let scale = scale_factor().max(1.);
+                        let (x, y) = (x / scale, y / scale);
+                        match phase {
+                            _ if self.cmd_down => lightbox.zoom((y * 0.01).exp(), at),
+                            WheelPhase::Started => lightbox.touch(),
+                            // Lifting the fingers, or momentum stopping, eases
+                            // the image back inside the edges.
+                            WheelPhase::Ended | WheelPhase::MomentumEnded => lightbox.end_pan(),
+                            WheelPhase::Moved => lightbox.pan(iced::Vector::new(x, y)),
+                            WheelPhase::Momentum => lightbox.momentum(iced::Vector::new(x, y)),
+                        }
+                    }
+                    iced::mouse::ScrollDelta::Lines { y, .. } => lightbox.zoom(1.15f32.powf(y), at),
+                }
+            }
+            LightboxAction::Pinch(step) => { let at = lightbox.pointer; lightbox.pinch(step, at); }
+            LightboxAction::Close => lightbox.close(),
+            LightboxAction::Frame => {
+                lightbox.tick();
+                if lightbox.closing() && lightbox.progress().1 { self.lightbox = None; }
+            }
+        }
+        Task::none()
+    }
+
     fn active_backlog(&self) -> Option<&dyn Backlog>
     {
         return match self.active
@@ -2193,6 +2288,7 @@ impl Snack
     {
         let selection = self.selection_stamp();
         let task = self.update_inner(message);
+        let task = Task::batch([task, self.request_previews()]);
         if !self.room_send_origins.is_empty() {
             let pending_room_ids: std::collections::HashSet<_> = self.rooms.iter().flat_map(|room|
                 room.messages.iter().chain(&room.parked_messages)).filter_map(|message| match message {
@@ -2356,6 +2452,18 @@ impl Snack
         match message
         {
             Message::Ignore => {}
+            Message::PreviewReady { url, preview } => {
+                if let crate::media::Preview::Ready { frames: Some(frames), .. } = &preview {
+                    self.animations.insert(url.clone(), crate::ui::animation::Animation::new(frames));
+                }
+                self.previews.insert(url, preview);
+                self.animated_in_view = self.conversation_has_animation();
+            }
+            Message::AnimationTick => {}
+            Message::Lightbox(action) => return self.lightbox(action),
+            Message::ScopedShortcut { action: crate::message::ShortcutAction::Escape, .. } if self.lightbox.is_some() => {
+                if let Some(lightbox) = self.lightbox.as_mut() { lightbox.close(); }
+            }
             Message::ScopedShortcut { context, action } => {
                 if self.state != AppState::Connected || context.view != self.composer_id
                     || context.search != self.find.as_ref().map(|find| find.id) { return Task::none(); }
