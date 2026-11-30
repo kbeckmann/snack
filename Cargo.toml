@@ -56,3 +56,4 @@ split-debuginfo = "packed"
 # Vendored with a fix for a main-thread busy loop; see vendor/README.md.
 [patch.crates-io]
 iced_winit = { path = "vendor/iced_winit" }
+iced_graphics = { path = "vendor/iced_graphics" }
