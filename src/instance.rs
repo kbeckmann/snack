@@ -12,6 +12,10 @@ static ACTIVATION: OnceLock<Arc<Notify>> = OnceLock::new();
 
 fn activation() -> Arc<Notify> { ACTIVATION.get_or_init(|| Arc::new(Notify::new())).clone() }
 
+/// Bring the window forward, e.g. after the user clicks a desktop alert.
+#[cfg(all(target_os = "macos", not(test)))]
+pub fn request_activation() { activation().notify_one(); }
+
 pub fn activation_events() -> impl Stream<Item = crate::Message>
 {
     iced::stream::channel(1, async move |mut output| {
