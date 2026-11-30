@@ -1,4 +1,5 @@
-//! Random (version 4) UUIDs, from the operating system's random generator.
+//! Random (version 4) UUIDs, from the operating system's random generator
+//! (through ring).
 //! They identify UI contexts, message origins (XEP-0359 origin-id) and the
 //! single-instance activation token.
 
@@ -10,7 +11,7 @@ pub struct Uuid([u8; 16]);
 impl Uuid {
     pub fn new_v4() -> Self {
         let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes).expect("OS random generator");
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes).expect("OS random generator");
         bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
         bytes[8] = (bytes[8] & 0x3f) | 0x80; // RFC 4122 variant
         Self(bytes)

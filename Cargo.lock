@@ -2551,7 +2551,6 @@ dependencies = [
  "basic-toml",
  "cc",
  "chrono",
- "getrandom 0.4.3",
  "iced",
  "iced_tiny_skia",
  "iced_winit",
