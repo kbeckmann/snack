@@ -56,6 +56,9 @@ struct State {
     /// After a release or a bounce, the rest of that gesture's momentum is
     /// ignored, so it cannot start another bounce once the spring settles.
     absorb: bool,
+    /// Fingers went down on this transcript. Without it, momentum belongs
+    /// to a flick made before a room switch and must not bounce here.
+    seen_start: bool,
     last: Option<Instant>,
 }
 
@@ -80,6 +83,7 @@ impl State {
             WheelPhase::Started => {
                 self.touching = true;
                 self.absorb = false;
+                self.seen_start = true;
                 // Catch a moving band where it is.
                 if let Some(spring) = self.spring.take() { self.pull = pull_for(spring.offset(limit), limit); }
                 false
@@ -106,7 +110,9 @@ impl State {
             }
             // Momentum after the fingers lifted: hitting an edge bounces with
             // the flick's speed, and the rest of the momentum is absorbed.
-            WheelPhase::MomentumEnded => self.absorb || self.spring.is_some(),
+            WheelPhase::MomentumEnded => self.absorb || self.spring.is_some() || !self.seen_start,
+            // Leftover momentum from a flick in another room: swallow it.
+            WheelPhase::Momentum if !self.seen_start => true,
             WheelPhase::Moved | WheelPhase::Momentum => {
                 if self.absorb || self.spring.is_some() { true }
                 else if into_edge {
@@ -279,11 +285,17 @@ mod tests {
         assert!(state.wheel(0., WheelPhase::MomentumEnded, false, true, 200.));
         assert!(!state.moving());
         // A flick that reaches the edge bounces once.
-        let mut flick = State::default();
+        let mut flick = State { seen_start: true, ..State::default() };
         assert!(!flick.wheel(-40., WheelPhase::Momentum, false, false, 200.));
         assert!(flick.wheel(-40., WheelPhase::Momentum, false, true, 200.));
         assert!(flick.moving());
         assert!(flick.wheel(-20., WheelPhase::Momentum, false, true, 200.), "the rest is absorbed");
+        // After a room switch, the old flick's momentum neither bounces nor
+        // scrolls the new transcript.
+        let mut switched = State::default();
+        assert!(switched.wheel(-40., WheelPhase::Momentum, false, true, 200.));
+        assert!(!switched.moving());
+        assert!(switched.wheel(0., WheelPhase::MomentumEnded, false, true, 200.));
         // Away from the edges, scrolling passes through.
         let mut free = State::default();
         assert!(!free.wheel(-30., WheelPhase::Moved, false, false, 200.));
