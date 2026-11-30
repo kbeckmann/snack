@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BIN="target/release/snack"; ICON="icon/snack-transparent.icns"; APP="snack.app"
+# PROFILE=profiling packs the symbolized profiling build instead.
+BIN="target/${PROFILE:-release}/snack"; ICON="icon/snack-transparent.icns"; APP="snack.app"
 [ -f "$BIN" ]  || { echo "Missing $BIN — run: cargo build --release"; exit 1; }
 [ -f "$ICON" ] || { echo "Missing $ICON — run: bash icon/build-transparent.sh"; exit 1; }
 VERSION=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
@@ -11,6 +12,7 @@ VERSION=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/snack"
+[ -d "$BIN.dSYM" ] && cp -R "$BIN.dSYM" "$APP/Contents/MacOS/snack.dSYM"
 cp "$ICON" "$APP/Contents/Resources/snack.icns"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
