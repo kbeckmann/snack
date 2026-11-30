@@ -190,6 +190,7 @@ pub enum Message
     ForgetAutoLogin,
     RetryCredentialRemoval,
     RetrySavedLogin,
+    SavedPasswordLoaded { token: uuid::Uuid, jid: String, result: UnlockedPassword },
     RetryConfigLoad,
     RecoverConfiguration,
     ActivateWindow,
@@ -212,4 +213,14 @@ pub enum Message
     FindScopeToggled(bool),
     FindNext,
     FindPrev,
+}
+
+/// The outcome of unlocking a saved password, with a redacted `Debug` so the
+/// secret cannot reach a log through a printed `Message`.
+#[derive(Clone)]
+pub struct UnlockedPassword(pub Result<Option<String>, String>);
+
+impl std::fmt::Debug for UnlockedPassword
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("UnlockedPassword(..)") }
 }

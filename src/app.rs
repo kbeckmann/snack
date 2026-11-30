@@ -227,6 +227,9 @@ pub struct Snack
     pub(crate) connect_error: Option<String>,
     pub(crate) credential_error: Option<String>,
     pub(crate) saved_login_error: Option<String>,
+    // Set while a saved password is being unlocked (Touch ID) off the GUI
+    // thread; only the result carrying this token may restore the login.
+    pub(crate) saved_login_unlock: Option<uuid::Uuid>,
     pub(crate) config_notice: Option<String>,
     pub(crate) settings_save_error: Option<String>,
     pub(crate) pending_close: Option<PendingClose>,
@@ -394,6 +397,7 @@ impl Snack
             connect_error: None,
             credential_error: None,
             saved_login_error: None,
+            saved_login_unlock: None,
             config_notice: None,
             settings_save_error: None,
             pending_close: None,
@@ -475,6 +479,7 @@ impl Snack
             connect_error: None,
             credential_error,
             saved_login_error: None,
+            saved_login_unlock: None,
             config_notice: None,
             settings_save_error: None,
             pending_close: None,

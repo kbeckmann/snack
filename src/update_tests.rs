@@ -11438,3 +11438,43 @@ fn bench_db(dir: &std::path::Path) -> std::path::PathBuf {
     }
     target
 }
+
+#[test]
+fn only_the_current_saved_password_unlock_can_restore_the_login() {
+    use crate::message::UnlockedPassword;
+    let jid = "unlock-race@example";
+    let mut cfg = storage::SavedConfig::default();
+    cfg.jid = Some(jid.into());
+    storage::save(&cfg).unwrap();
+    let (mut s, _) = Snack::new();
+    assert!(s.state == AppState::Login && s.remember_me && s.saved_login_unlock.is_none());
+    let loaded = |token, jid: &str| Message::SavedPasswordLoaded { token, jid: jid.into(), result: UnlockedPassword(Ok(Some("secret".into()))) };
+
+    // A result nobody is waiting for, or for another account, is ignored.
+    let _ = s.update(loaded(uuid::Uuid::new_v4(), jid));
+    assert!(s.state == AppState::Login);
+    let token = uuid::Uuid::new_v4();
+    s.saved_login_unlock = Some(token);
+    let _ = s.update(loaded(token, "other@example"));
+    assert!(s.state == AppState::Login && s.saved_login_unlock.is_none());
+
+    // Opting out while Touch ID is pending cancels the unlock.
+    s.saved_login_unlock = Some(token);
+    let _ = s.update(Message::RememberMeToggled(false));
+    let _ = s.update(loaded(token, jid));
+    assert!(s.state == AppState::Login && s.xmpp_cmd_rx.is_none());
+
+    // The current unlock restores the saved login exactly once.
+    let mut cfg = storage::SavedConfig::default();
+    cfg.jid = Some(jid.into());
+    storage::save(&cfg).unwrap();
+    let (mut s, _) = Snack::new();
+    s.saved_login_unlock = Some(token);
+    let _ = s.update(Message::RetrySavedLogin);
+    assert_eq!(s.saved_login_unlock, Some(token), "a second retry must not start a second prompt");
+    let _ = s.update(loaded(token, jid));
+    assert!(s.state == AppState::Connecting);
+    assert_eq!(s.connected_jid.as_deref(), Some(jid));
+    assert_eq!(s.pending_save_password.as_deref(), Some("secret"));
+    assert!(s.saved_login_unlock.is_none());
+}

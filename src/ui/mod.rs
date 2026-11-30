@@ -29,8 +29,10 @@ pub(crate) fn credential_notice(state: &crate::Snack) -> Option<iced::Element<'_
 {
     use iced::widget::{button, column, text};
     let pending = !state.saved_config.pending_credential_removals.is_empty();
-    if state.credential_error.is_none() && !pending && state.saved_login_error.is_none() { return None; }
+    let unlocking = state.saved_login_unlock.is_some() && state.state == crate::AppState::Login;
+    if state.credential_error.is_none() && !pending && state.saved_login_error.is_none() && !unlocking { return None; }
     let mut notice = column![].spacing(4);
+    if unlocking { notice = notice.push(text("Waiting for Touch ID to unlock the saved password…").size(12)); }
     if state.credential_error.is_some() || pending {
         let message = state.credential_error.as_deref().unwrap_or("Saved password cleanup is pending.");
         notice = notice.push(text(message).size(12));
