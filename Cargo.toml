@@ -26,7 +26,6 @@ uuid = { version = "1", features = ["v4"] }
 serde = { version = "1.0.229", features = ["derive"] }
 basic-toml = { version = "0.1.10", path = "vendor/basic-toml" }
 notify-rust = "4.18.0"
-caseless = "0.2.2"
 unicode-normalization = "0.1.26"
 unicode-properties = { version = "0.1.4", default-features = false, features = ["general-category"] }
 rusqlite = { version = "0.42", features = ["bundled"] }
