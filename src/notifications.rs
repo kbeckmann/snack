@@ -141,16 +141,52 @@ mod macos
             })
     }
 
+    // Clicking an alert is reported to the notification library's delegate in
+    // this process, which only records the click; macOS does not bring the
+    // app forward by itself. Wrap the delegate's click handler so it also
+    // raises Snack's window. Notifications are fire-and-forget, so the
+    // library has no waiter for the click and nothing else is affected.
+    fn focus_on_click()
+    {
+        use objc2::ffi;
+        type Activated = unsafe extern "C" fn(*mut ffi::objc_object, *const ffi::objc_selector, *mut ffi::objc_object, *mut ffi::objc_object);
+        static ORIGINAL: OnceLock<Activated> = OnceLock::new();
+
+        unsafe extern "C" fn activated(this: *mut ffi::objc_object, cmd: *const ffi::objc_selector, center: *mut ffi::objc_object, notification: *mut ffi::objc_object)
+        {
+            if let Some(original) = ORIGINAL.get() { unsafe { original(this, cmd, center, notification) }; }
+            log::debug!("Desktop alert clicked; activating the window");
+            crate::instance::request_activation();
+        }
+
+        unsafe {
+            let class = ffi::objc_getClass(c"NotificationCenterDelegate".as_ptr());
+            let selector = ffi::sel_registerName(c"userNotificationCenter:didActivateNotification:".as_ptr());
+            let method = if class.is_null() { std::ptr::null() } else { ffi::class_getInstanceMethod(class, selector) };
+            let Some(original) = (!method.is_null()).then(|| ffi::method_getImplementation(method)).flatten() else {
+                log::warn!("Cannot hook desktop alert clicks; clicking an alert will not focus Snack");
+                return;
+            };
+            // Publish the original before replacing it so a click can never
+            // observe the hook without its forwarding target.
+            let _ = ORIGINAL.set(std::mem::transmute::<_, Activated>(original));
+            ffi::method_setImplementation(method, std::mem::transmute::<Activated, ffi::IMP>(activated));
+        }
+    }
+
     // The library allows setting its sender once per process.
     pub fn sender_ready() -> bool
     {
         static READY: OnceLock<bool> = OnceLock::new();
-        *READY.get_or_init(|| match sender() {
-            Some(bundle) => match notify_rust::set_application(&bundle) {
-                Ok(()) => { log::debug!("Sending notifications as {bundle}"); true }
-                Err(error) => { log::warn!("Cannot send notifications as {bundle}: {error}"); false }
-            },
-            None => { log::warn!("No registered application can send notifications; alerts are disabled"); false }
+        *READY.get_or_init(|| {
+            focus_on_click();
+            match sender() {
+                Some(bundle) => match notify_rust::set_application(&bundle) {
+                    Ok(()) => { log::debug!("Sending notifications as {bundle}"); true }
+                    Err(error) => { log::warn!("Cannot send notifications as {bundle}: {error}"); false }
+                },
+                None => { log::warn!("No registered application can send notifications; alerts are disabled"); false }
+            }
         })
     }
 }
