@@ -4821,3 +4821,7 @@ dependencies = [
  "syn 2.0.119",
  "winnow",
 ]
+
+[[patch.unused]]
+name = "iced_winit"
+version = "0.14.1+patched"
