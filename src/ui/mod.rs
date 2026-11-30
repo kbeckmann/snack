@@ -1,6 +1,7 @@
 pub mod style;
 pub mod account;
 pub mod sidebar;
+pub(crate) mod parts;
 pub mod chat;
 pub(crate) mod message_layout;
 pub(crate) mod identity;
