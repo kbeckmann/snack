@@ -3965,6 +3965,14 @@ impl Snack
                 return self.update_inner(Message::StartChat(jid));
             }
             Message::ToggleEarlierChats => { self.show_earlier_chats = !self.show_earlier_chats; }
+            Message::ToggleSidebar => {
+                self.saved_config.sidebar_collapsed = !self.saved_config.sidebar_collapsed;
+                self.persist_settings();
+            }
+            Message::ToggleMembers => {
+                self.saved_config.members_collapsed = !self.saved_config.members_collapsed;
+                self.persist_settings();
+            }
             Message::ReopenChat(jid) =>
             {
                 // Reopen the stored conversation key as is: a private room
