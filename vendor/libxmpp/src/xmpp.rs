@@ -447,9 +447,9 @@ fn peek_routing_root(xml: &str) -> Option<StanzaRoot>
                     // `x:id`, `x:type`, or `x:to` must not override core attributes.
                     match attr.key.as_ref()
                     {
-                        b"type" => stanza_type = Some(attr.unescape_value().ok()?.into_owned()),
-                        b"id" => id = Some(attr.unescape_value().ok()?.into_owned()),
-                        b"to" => to = Some(attr.unescape_value().ok()?.into_owned()),
+                        b"type" => stanza_type = Some(attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).ok()?.into_owned()),
+                        b"id" => id = Some(attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).ok()?.into_owned()),
+                        b"to" => to = Some(attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).ok()?.into_owned()),
                         _ => {}
                     }
                 }

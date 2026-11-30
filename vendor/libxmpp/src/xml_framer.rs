@@ -304,7 +304,7 @@ pub(crate) fn validate_node(reader: &quick_xml::NsReader<&[u8]>, event: &quick_x
                 let attribute = attribute.map_err(|_| FramingError::Malformed)?;
                 if !valid_qualified_name(attribute.key.as_ref()) { return Err(FramingError::Malformed); }
                 if !raw_names.insert(attribute.key.as_ref().to_vec()) { return Err(FramingError::Malformed); }
-                let value = attribute.unescape_value().map_err(|_| FramingError::Malformed)?;
+                let value = attribute.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|_| FramingError::Malformed)?;
                 if !valid_xml_text(&value) { return Err(FramingError::InvalidText); }
                 validate_namespace_binding(attribute.key.as_ref(), &value)?;
                 if attribute.key.as_ref() == b"xmlns" || attribute.key.as_ref().starts_with(b"xmlns:") { continue; }
@@ -370,7 +370,7 @@ fn stream_namespaces(header: &str) -> Result<Vec<(String, String)>, FramingError
                     let attr = attr.map_err(|_| FramingError::Malformed)?;
                     let key = attr.key.as_ref();
                     if !valid_qualified_name(key) { return Err(FramingError::Malformed); }
-                    let value = attr.unescape_value().map_err(|_| FramingError::Malformed)?;
+                    let value = attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|_| FramingError::Malformed)?;
                     if !valid_xml_text(&value) { return Err(FramingError::InvalidText); }
                     validate_namespace_binding(key, &value)?;
                     // Framed stanzas are parsed as independent documents. Keep

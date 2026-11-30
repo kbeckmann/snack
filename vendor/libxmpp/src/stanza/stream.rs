@@ -8,6 +8,8 @@ pub struct Stream
 {
     from: String,
     to: String,
+    // Parsed for Debug output; not otherwise read.
+    #[allow(dead_code)]
     id: Option<String>,
 }
 
@@ -58,7 +60,7 @@ impl Stream
                     for (index, attr) in e.attributes().enumerate() {
                         if index >= crate::xml_framer::MAX_ATTRIBUTES { return Err("Too many stream attributes".into()); }
                         let attr = attr.map_err(|e| e.to_string())?;
-                        let value = attr.unescape_value().map_err(|e| e.to_string())?;
+                        let value = attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|e| e.to_string())?;
                         if !crate::xml_framer::valid_xml_text(&value) { return Err("Invalid XML character in stream header".into()); }
                         match attr.key.as_ref() {
                             b"from" => from = value.into_owned(),
@@ -137,6 +139,8 @@ impl Stanza for StartTlsRequest
 #[derive(Deserialize, Debug)]
 pub struct Mechanisms
 {
+    // Parsed for Debug output; not otherwise read.
+    #[allow(dead_code)]
     #[serde(rename = "@xmlns", default)]
     pub xmlns: Option<String>,
     #[serde(rename = "mechanism", default)]

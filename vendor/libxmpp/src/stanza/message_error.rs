@@ -105,8 +105,8 @@ impl MessageError
                         let mut kind = None;
                         for attr in element.attributes() {
                             let attr = attr.map_err(|e| e.to_string())?;
-                            if attr.key.as_ref() == b"type" { kind = Some(attr.unescape_value().map_err(|e| e.to_string())?.into_owned()); }
-                            if attr.key.as_ref() == b"xml:lang" { default_language = attr.unescape_value().map_err(|e| e.to_string())?.to_ascii_lowercase(); }
+                            if attr.key.as_ref() == b"type" { kind = Some(attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|e| e.to_string())?.into_owned()); }
+                            if attr.key.as_ref() == b"xml:lang" { default_language = attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|e| e.to_string())?.to_ascii_lowercase(); }
                         }
                         if !matches!(kind.as_deref(), Some("auth" | "cancel" | "continue" | "modify" | "wait")) {
                             return Err("Invalid message error type".into());
@@ -120,7 +120,7 @@ impl MessageError
                             let mut language = default_language.clone();
                             for attr in element.attributes() {
                                 let attr = attr.map_err(|e| e.to_string())?;
-                                if attr.key.as_ref() == b"xml:lang" { language = attr.unescape_value().map_err(|e| e.to_string())?.to_ascii_lowercase(); }
+                                if attr.key.as_ref() == b"xml:lang" { language = attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|e| e.to_string())?.to_ascii_lowercase(); }
                             }
                             if !text_languages.insert(language) { return Err("Duplicate error text language".into()); }
                             in_text = true;

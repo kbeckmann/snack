@@ -217,6 +217,7 @@ impl MucMessage
             subject: message.subject, has_thread: message.has_thread, privacy: message.privacy, delay: message.delay, stanza_ids: super::parse_stanza_ids(xml)? });
     }
 
+    #[cfg(test)]
     pub fn room_and_nick(&self) -> Option<(&str, &str)>
     {
         occupant_address(self.from.as_deref()?)

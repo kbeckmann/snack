@@ -58,7 +58,7 @@ fn archive_payload(xml: &str, fin: bool) -> Result<String, String>
                 let mut language = languages.last().cloned().unwrap_or_default();
                 for attr in e.attributes() {
                     let attr = attr.map_err(|e| e.to_string())?;
-                    if attr.key.as_ref() == b"xml:lang" { language = attr.unescape_value().map_err(|e| e.to_string())?.into_owned(); }
+                    if attr.key.as_ref() == b"xml:lang" { language = attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|e| e.to_string())?.into_owned(); }
                 }
                 if matches!(node, Message) {
                     message_language = language.clone();

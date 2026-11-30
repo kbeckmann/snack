@@ -108,6 +108,8 @@ pub struct DiscoInfoResult
 {
     #[serde(rename = "@type")]
     pub iq_type: String,
+    // Parsed for Debug output; not otherwise read.
+    #[allow(dead_code)]
     #[serde(rename = "@from", default)]
     pub from: Option<String>,
     #[serde(default)]
@@ -161,6 +163,8 @@ pub struct DiscoItemsResult
 {
     #[serde(rename = "@type")]
     pub iq_type: String,
+    // Parsed for Debug output; not otherwise read.
+    #[allow(dead_code)]
     #[serde(rename = "@from", default)]
     pub from: Option<String>,
     #[serde(default)]

@@ -80,7 +80,7 @@ pub(crate) fn copy_unqualified_attributes(source: &quick_xml::events::BytesStart
     for attribute in source.attributes() {
         let attribute = attribute.map_err(|e| e.to_string())?;
         if attribute.key.as_ref() == b"xmlns" || attribute.key.as_ref().contains(&b':') { continue; }
-        let value = attribute.unescape_value().map_err(|e| e.to_string())?;
+        let value = attribute.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|e| e.to_string())?;
         let escaped = escape_attribute_value(&value);
         // The byte-slice form copies already escaped XML. The string form
         // escapes again and would expose entity spellings as application data.
@@ -130,7 +130,7 @@ fn parse_element(xml: &str, name: &[u8], namespace: &[u8], empty: bool) -> Resul
                     let attr = attr.map_err(|e| e.to_string())?;
                     if depth == 0 {
                         let key = std::str::from_utf8(attr.key.as_ref()).map_err(|e| e.to_string())?.to_string();
-                        attributes.push((key, attr.unescape_value().map_err(|e| e.to_string())?.into_owned()));
+                        attributes.push((key, attr.normalized_value(quick_xml::XmlVersion::Explicit1_0).map_err(|e| e.to_string())?.into_owned()));
                     }
                 }
                 depth += 1;
