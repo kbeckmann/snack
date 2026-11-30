@@ -159,9 +159,15 @@ fn render_messages<'a>(
     iced::widget::responsive(move |size| render_messages_at_width(
         msgs, read_marker, &history_markers, my_nick.as_deref(), has_older,
         find.as_ref(), &selected, body_editors, dragging, primary_down,
-        context, selection, size, viewport, &heights,
+        context, selection,
+        iced::Size::new((size.width - SCROLLBAR_WIDTH - SCROLLBAR_GAP).max(0.0), size.height),
+        viewport, &heights,
     )).into()
 }
+
+/// The transcript scrollbar and the gap between it and the messages.
+const SCROLLBAR_WIDTH: f32 = 10.0;
+const SCROLLBAR_GAP: f32 = 8.0;
 
 fn render_messages_at_width<'a>(
     msgs: &'a [RoomMessage],
@@ -343,10 +349,12 @@ fn render_messages_at_width<'a>(
                             })
                             .style(style::body_editor)
                             .size(14)
+                            // Break long URLs and hashes instead of overflowing.
+                            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                             .padding(0)
                             .into(), id, dragging, content.selection().is_some())
                     }
-                    None => text(body).size(14).width(Fill).into(),
+                    None => text(body).size(14).wrapping(iced::widget::text::Wrapping::WordOrGlyph).width(Fill).into(),
                 };
 
                 let message_id = *id;
@@ -466,7 +474,7 @@ fn render_messages_at_width<'a>(
                     },
                 };
 
-                let event_label = text(event_text).size(14).color(event_color).width(Fill);
+                let event_label = text(event_text).size(14).color(event_color).wrapping(iced::widget::text::Wrapping::WordOrGlyph).width(Fill);
 
                 let event_row = row![time_label, event_label].spacing(4).width(Fill);
                 let event_element: Element<'a, Message> = container(event_row)
@@ -488,6 +496,10 @@ fn render_messages_at_width<'a>(
     .id(Id::new(MESSAGE_SCROLL_ID))
     // Bottom-anchored: pins to the newest message, and — crucially — keeps the
     // viewport visually fixed when older history is prepended on scroll-up.
+    // Reserve the scrollbar's own column so text never runs underneath it.
+    // This replaces the scrollbar settings, so it must precede anchor_bottom.
+    .direction(iced::widget::scrollable::Direction::Vertical(
+        iced::widget::scrollable::Scrollbar::new().width(SCROLLBAR_WIDTH).scroller_width(SCROLLBAR_WIDTH).spacing(SCROLLBAR_GAP)))
     .anchor_bottom()
     .on_scroll(Message::MessagesScrolled)
     .height(Fill)
@@ -529,6 +541,7 @@ fn input_row(state: &Snack) -> Element<'_, Message>
     let input = text_editor(&state.message_input)
         .id(Id::new(MESSAGE_INPUT_ID))
         .placeholder("Type a message...")
+        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
         .on_action(Message::InputAction)
         .key_binding(move |press|
         {
