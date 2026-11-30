@@ -4,8 +4,6 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-#[cfg(not(test))]
-use directories::ProjectDirs;
 use keyring_core::Entry;
 use log::warn;
 use serde::{ Deserialize, Serialize };
@@ -188,8 +186,7 @@ pub(crate) fn profile_dir() -> Option<PathBuf>
 pub(crate) fn config_path() -> Option<PathBuf>
 {
     if let Some(dir) = profile_dir() { return Some(dir.join(CONFIG_FILE)); }
-    return ProjectDirs::from("org", "snack", "snack")
-        .map(|d| d.config_dir().join(CONFIG_FILE));
+    return crate::platform::dirs().map(|dirs| dirs.config.join(CONFIG_FILE));
 }
 
 /// Where downloaded image previews are kept.
@@ -197,7 +194,7 @@ pub(crate) fn cache_dir() -> Option<PathBuf>
 {
     #[cfg(not(test))]
     if let Some(dir) = profile_dir() { return Some(dir.join("cache")); }
-    directories::ProjectDirs::from("org", "snack", "snack").map(|d| d.cache_dir().to_path_buf())
+    crate::platform::dirs().map(|dirs| dirs.cache)
 }
 
 // Only call this for dedicated application directories, never a generic
@@ -233,7 +230,7 @@ pub fn history_path() -> Option<PathBuf>
     #[cfg(not(test))]
     {
         if let Some(dir) = profile_dir() { return Some(dir.join(HISTORY_FILE)); }
-        return ProjectDirs::from("org", "snack", "snack").map(|d| d.data_dir().join(HISTORY_FILE));
+        return crate::platform::dirs().map(|dirs| dirs.data.join(HISTORY_FILE));
     }
 }
 
