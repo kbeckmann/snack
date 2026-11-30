@@ -771,6 +771,27 @@ impl History
         received: DateTime<Utc>, delayed: bool, stanza_id: Option<&str>, allow_outgoing_fuzzy: bool, receipt: Option<&str>,
     ) -> rusqlite::Result<(StoredMessage, bool)>
     {
+        // Received messages are the bulk of all writes (a busy room, or an
+        // archive catch-up after wake), and with synchronous=FULL each one cost
+        // an F_FULLFSYNC: ~4 ms of UI-thread stall and a full SSD cache flush
+        // per message. They don't need that: the server archive still has them.
+        // In WAL mode a NORMAL commit is atomic and survives an app crash; only
+        // power loss can drop it. Every later FULL commit (outbox, archive
+        // checkpoint) syncs the whole WAL, so these frames become durable in
+        // order before anything that depends on them.
+        self.conn.pragma_update(None, "synchronous", "NORMAL")?;
+        let result = self.store_message_inner(conversation, sender, body, received, delayed, stanza_id, allow_outgoing_fuzzy, receipt);
+        let restored = self.conn.pragma_update(None, "synchronous", "FULL");
+        let result = result?;
+        restored?;
+        Ok(result)
+    }
+
+    fn store_message_inner(
+        &self, conversation: &str, sender: &str, body: &str,
+        received: DateTime<Utc>, delayed: bool, stanza_id: Option<&str>, allow_outgoing_fuzzy: bool, receipt: Option<&str>,
+    ) -> rusqlite::Result<(StoredMessage, bool)>
+    {
         // Take the write reservation before reading candidates. Otherwise two
         // connections can both select the same live twin, and the later update
         // silently discards a distinct archived message after the first claims it.
@@ -1364,6 +1385,23 @@ mod tests
         assert_eq!(h.load_tail("r", 10).unwrap().len(), 2);
         assert_eq!(h.conn.query_row("SELECT sql FROM sqlite_master WHERE name='idx_msg_content'", [], |row| row.get::<_, String>(0)).unwrap(),
             "CREATE INDEX idx_msg_content ON messages(body)");
+    }
+
+    #[test]
+    fn received_messages_skip_the_full_sync_but_leave_the_connection_durable()
+    {
+        let directory = std::env::temp_dir().join(format!("snack-relaxed-history-{}", uuid::Uuid::new_v4()));
+        let history = History::open(&directory.join("history.sqlite")).unwrap();
+        let synchronous = |history: &History| history.conn.query_row("PRAGMA synchronous", [], |row| row.get::<_, i64>(0)).unwrap();
+        history.store_received(uuid::Uuid::new_v4(), "room@example", "room@example/alice", "hi", Utc::now(), false, Some("s1"), false).unwrap();
+        assert_eq!(synchronous(&history), 2, "outbox writes after a received message must still sync");
+        // A failed store restores the durable policy too.
+        let receipt = uuid::Uuid::new_v4();
+        history.store_received(receipt, "room@example", "room@example/alice", "a", Utc::now(), false, None, false).unwrap();
+        assert!(history.store_received(receipt, "other@example", "other@example/bob", "b", Utc::now(), false, None, false).is_err());
+        assert_eq!(synchronous(&history), 2);
+        drop(history);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
