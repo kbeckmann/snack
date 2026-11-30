@@ -737,6 +737,7 @@ impl History
     // `delayed` is true when `received` came from a validated server delay stamp.
     // Replays with invalid stamps retain receipt-time provenance. `stanza_id` is the XEP-0359
     // stable id when the server supplied one.
+    #[cfg(test)]
     pub fn insert(
         &self,
         conversation: &str,
@@ -941,6 +942,7 @@ impl History
 
     // Retry callers need the canonical row even if another delivery has already
     // stored it. Return its ID and authoritative timestamp to replace temp IDs.
+    #[cfg(test)]
     pub fn store(
         &self, conversation: &str, sender: &str, body: &str,
         received: DateTime<Utc>, delayed: bool, stanza_id: Option<&str>,

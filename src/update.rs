@@ -162,6 +162,7 @@ impl Snack
 {
     // Persist a chat message, deduplicating. Returns its history row id, None for
     // a dropped duplicate, or a unique temporary id when persistence is unavailable.
+    #[cfg(test)]
     fn persist_message(
         &mut self,
         conversation: &str,
