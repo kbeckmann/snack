@@ -4,6 +4,7 @@ use iced::{ Application, Program, Theme };
 
 mod app;
 mod edit_history;
+mod hang_watch;
 mod instance;
 mod logging;
 mod notifications;
@@ -31,6 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>>
     // Keep the OS lock until the UI and its worker subscriptions have stopped.
     // A secondary launch only requests activation; it never loads user state.
     let Some(_instance) = instance::acquire()? else { return Ok(()); };
+    hang_watch::start();
     application().run()?;
     Ok(())
 }
