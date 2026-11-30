@@ -2484,6 +2484,7 @@ impl Snack
                 // any saved credentials so the user isn't locked into auto-login.
                 if !value
                 {
+                    self.saved_login_unlock = None;
                     self.saved_login_error = None;
                     self.credential_error = storage::remove_auto_login(&mut self.saved_config).err();
                 }
@@ -2499,6 +2500,8 @@ impl Snack
             Message::Connect =>
             {
                 if self.state != AppState::Login { return Task::none(); }
+                // A manual login supersedes a saved-password unlock in flight.
+                self.saved_login_unlock = None;
                 if self.saved_config.load_error.is_some() { self.finish_login_attempt(); return Task::none(); }
                 let jid = self.jid_input.trim().to_string();
                 let password = self.password_input.clone();
@@ -3643,6 +3646,7 @@ impl Snack
             }
             Message::ForgetAutoLogin =>
             {
+                self.saved_login_unlock = None;
                 self.remember_me = false;
                 self.saved_login_error = None;
                 self.credential_error = storage::remove_auto_login(&mut self.saved_config).err();
@@ -3683,7 +3687,37 @@ impl Snack
                     return Task::none();
                 }
                 self.remember_me = true;
-                match storage::load_password(&jid) {
+                // Opening the sealed password waits for Touch ID. Never block
+                // the GUI thread on it: the window could not redraw or take
+                // input until the prompt was answered.
+                if self.saved_login_unlock.is_some() { return Task::none(); }
+                let token = uuid::Uuid::new_v4();
+                self.saved_login_unlock = Some(token);
+                #[cfg(test)]
+                {
+                    let result = crate::message::UnlockedPassword(storage::load_password(&jid));
+                    return self.update_inner(Message::SavedPasswordLoaded { token, jid, result });
+                }
+                #[cfg(not(test))]
+                return Task::perform(
+                    async move {
+                        let unlock = jid.clone();
+                        let result = tokio::task::spawn_blocking(move || storage::load_password(&unlock)).await
+                            .unwrap_or_else(|error| Err(format!("Unlocking the saved password failed: {error}")));
+                        (jid, result)
+                    },
+                    move |(jid, result)| Message::SavedPasswordLoaded { token, jid, result: crate::message::UnlockedPassword(result) },
+                );
+            }
+            Message::SavedPasswordLoaded { token, jid, result } =>
+            {
+                // Apply only the current unlock, for the account it was opened
+                // for, while saved login is still wanted on the login screen.
+                if self.saved_login_unlock != Some(token) { return Task::none(); }
+                self.saved_login_unlock = None;
+                if self.state != AppState::Login || !self.remember_me || self.saved_config.jid.as_deref() != Some(jid.as_str())
+                    || self.saved_config.pending_credential_removals.contains(&jid) { return Task::none(); }
+                match result.0 {
                     Ok(Some(password)) => {
                         self.login_form_id = uuid::Uuid::new_v4();
                         self.jid_input = jid;
