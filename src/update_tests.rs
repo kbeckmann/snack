@@ -4141,7 +4141,7 @@ fn scroll_callbacks_follow_empty_failed_closed_and_reopened_search_views() {
         let bottom = |messages: &[Message]| messages.iter().find_map(|message| match message {
             Message::ScopedTranscript { action: TranscriptAction::Scrolled { viewport, .. }, .. } => {
                 let overflow = viewport.content_bounds().height - viewport.bounds().height;
-                Some(overflow <= 0.0 || viewport.absolute_offset().y <= overflow * 0.02)
+                Some(overflow <= 0.0 || viewport.absolute_offset().y <= 1.0)
             }
             _ => None,
         }).expect("actual scoped viewport callback");
