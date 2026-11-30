@@ -250,6 +250,10 @@ pub struct Snack
     pub(crate) input_history: crate::edit_history::EditHistory,
     pub(crate) draft_histories: std::collections::HashMap<String, crate::edit_history::EditHistory>,
     pub(crate) body_drag: Option<(i64, text_editor::Cursor)>,
+    // Transcript virtualization: measured row heights and the last reported
+    // viewport, so the view builds only the rows near what is visible.
+    pub(crate) row_heights: crate::ui::virtual_rows::HeightCache,
+    pub(crate) transcript_viewport: Option<crate::ui::virtual_rows::Viewport>,
     // A press on a URL in a message body (row id, URL); it opens on release
     // unless the press turned into a text selection.
     pub(crate) link_press: Option<(i64, String)>,
@@ -415,6 +419,8 @@ impl Snack
             input_history: Default::default(),
             draft_histories: Default::default(),
             body_drag: None,
+            row_heights: Default::default(),
+            transcript_viewport: None,
             link_press: None,
             earlier_chats: Vec::new(),
             show_earlier_chats: false,
@@ -497,6 +503,8 @@ impl Snack
             input_history: Default::default(),
             draft_histories: Default::default(),
             body_drag: None,
+            row_heights: Default::default(),
+            transcript_viewport: None,
             link_press: None,
             earlier_chats: Vec::new(),
             show_earlier_chats: false,

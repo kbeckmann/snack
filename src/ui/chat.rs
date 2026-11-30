@@ -85,6 +85,55 @@ fn divider<'a>(label: &str, color: Color) -> Element<'a, Message>
         .into();
 }
 
+const SPACER_ABOVE: u64 = u64::MAX;
+const SPACER_BELOW: u64 = u64::MAX - 1;
+
+// One entry per transcript row, top to bottom, in the order the view pushes
+// them: a stable key (for the keyed column and the height cache) and an
+// estimated height for rows that have not been laid out at this width yet.
+fn row_plan(msgs: &[RoomMessage], has_older: bool, read_marker: Option<usize>, history_markers: &[usize],
+    width: f32, nick_width: f32) -> Vec<(u64, f32)>
+{
+    use std::hash::{Hash, Hasher};
+    let hash = |value: &dyn Fn(&mut std::collections::hash_map::DefaultHasher)| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        value(&mut hasher);
+        hasher.finish() & !(3 << 62) // never collide with the spacer keys
+    };
+    let mut seen = HashSet::new();
+    let mut unique = |key: u64, index: usize| if seen.insert(key) { key } else {
+        let key = hash(&|h| (key, index).hash(h));
+        seen.insert(key);
+        key
+    };
+    // Rough metrics of the 14 px transcript font, for estimates only.
+    let line = 18.0;
+    let char_width = 7.8;
+    let mut rows = Vec::with_capacity(msgs.len() + 3);
+    if has_older { rows.push((hash(&|h| "older-hint".hash(h)), 22.0)); }
+    for (i, m) in msgs.iter().enumerate() {
+        let message_key = match m {
+            RoomMessage::Chat { id, .. } => hash(&|h| ("chat", id).hash(h)),
+            RoomMessage::Event { kind, nick, received } =>
+                hash(&|h| ("event", std::mem::discriminant(kind), nick, received.timestamp_millis()).hash(h)),
+        };
+        if history_markers.contains(&i) { rows.push((unique(hash(&|h| ("history-divider", message_key).hash(h)), i), 15.0)); }
+        if read_marker == Some(i) && !history_markers.contains(&i) { rows.push((unique(hash(&|h| ("read-divider", message_key).hash(h)), i), 15.0)); }
+        let estimate = match m {
+            RoomMessage::Chat { body, .. } => {
+                let beside = width - nick_width - 85.0;
+                let (available, header) = if beside >= width * 0.55 { (beside, 0.0) } else { (width, line) };
+                let per_line = (available / char_width).max(8.0);
+                let lines: f32 = body.split('\n').map(|text| (text.chars().count() as f32 / per_line).ceil().max(1.0)).sum();
+                8.0 + header + lines * line
+            }
+            RoomMessage::Event { .. } => 26.0,
+        };
+        rows.push((unique(message_key, i), estimate));
+    }
+    rows
+}
+
 fn render_messages<'a>(
     msgs: &'a [RoomMessage],
     read_marker: Option<usize>,
@@ -98,8 +147,11 @@ fn render_messages<'a>(
     primary_down: bool,
     context: uuid::Uuid,
     selection: uuid::Uuid,
+    viewport: Option<(f32, f32)>,
+    heights: &crate::ui::virtual_rows::HeightCache,
 ) -> Element<'a, Message>
 {
+    let heights = heights.clone();
     let history_markers = history_markers.to_vec();
     let my_nick = my_nick.map(str::to_owned);
     let find = find.cloned();
@@ -107,7 +159,7 @@ fn render_messages<'a>(
     iced::widget::responsive(move |size| render_messages_at_width(
         msgs, read_marker, &history_markers, my_nick.as_deref(), has_older,
         find.as_ref(), &selected, body_editors, dragging, primary_down,
-        context, selection, size.width,
+        context, selection, size, viewport, &heights,
     )).into()
 }
 
@@ -124,9 +176,12 @@ fn render_messages_at_width<'a>(
     primary_down: bool,
     context: uuid::Uuid,
     selection: uuid::Uuid,
-    width: f32,
+    size: iced::Size,
+    viewport: Option<(f32, f32)>,
+    heights: &crate::ui::virtual_rows::HeightCache,
 ) -> Element<'a, Message>
 {
+    let width = size.width;
     let today = chrono::Local::now().date_naive();
 
     // `msgs` is already the bounded in-memory window (see room::backlog), so we
@@ -146,19 +201,46 @@ fn render_messages_at_width<'a>(
     // transcript. Full names wrap by glyph inside this bounded column.
     let nick_width = (((max_nick_len + 2) as f32) * 8.0).min(width * 0.25);
 
-    let mut messages: Vec<Element<'a, Message>> = Vec::with_capacity(visible.len() + 2);
+    // Build only the rows near the viewport (see ui::virtual_rows). Every row
+    // is built while a search jump needs its target row in the tree, or while
+    // a text selection is being dragged across rows.
+    use crate::ui::virtual_rows::{self, measured};
+    const SPACING: f32 = 2.0;
+    let rows = row_plan(visible, has_older, read_marker, history_markers, width, nick_width);
+    let row_heights: Vec<f32> = rows.iter().map(|&(key, estimate)| heights.get(key, width).unwrap_or(estimate)).collect();
+    let (start, end) = if dragging || find.is_some_and(|find| find.pending_scroll.is_some()) {
+        (0, rows.len())
+    } else {
+        // The responsive area is the viewport; until the transcript reports a
+        // scroll it is at the bottom (a new conversation resets its scroll).
+        let offset = viewport.map_or(0.0, |(offset, _)| offset);
+        let height = if size.height.is_finite() && size.height > 0.0 { size.height }
+            else { viewport.map_or(virtual_rows::DEFAULT_VIEWPORT, |(_, height)| height) };
+        virtual_rows::window(&row_heights, SPACING, offset, height, height.max(600.0))
+    };
+    let keep = |row: usize| row >= start && row < end;
+    let mut row = 0usize;
+
+    let mut messages: Vec<(u64, Element<'a, Message>)> = Vec::with_capacity(end - start + 2);
+    if start > 0 {
+        let height = virtual_rows::span(&row_heights[..start], SPACING);
+        messages.push((SPACER_ABOVE, iced::widget::Space::new().width(Fill).height(height).into()));
+    }
 
     // Hint that scrolling further up will page in older history.
     if has_older
     {
-        let hint_color = Color::from_rgb(0.40, 0.44, 0.50);
-        messages.push(
-            container(text("↑ earlier messages").size(11).color(hint_color))
+        let r = row;
+        row += 1;
+        if keep(r) {
+            let hint_color = Color::from_rgb(0.40, 0.44, 0.50);
+            let hint = container(text("↑ earlier messages").size(11).color(hint_color))
                 .padding(4)
                 .width(Fill)
                 .center_x(Fill)
-                .into(),
-        );
+                .into();
+            messages.push((rows[r].0, measured(hint, rows[r].0, width, heights)));
+        }
     }
 
     for (i, m) in visible.iter().enumerate()
@@ -169,7 +251,12 @@ fn render_messages_at_width<'a>(
         // history begins.
         if history_markers.contains(&i) && i < msgs.len()
         {
-            messages.push(divider("reconnected — history below", Color::from_rgb(0.42, 0.52, 0.62)));
+            let r = row;
+            row += 1;
+            if keep(r) {
+                let line = divider("reconnected — history below", Color::from_rgb(0.42, 0.52, 0.62));
+                messages.push((rows[r].0, measured(line, rows[r].0, width, heights)));
+            }
         }
 
         // Insert a "new messages" divider before the first new message — unless it
@@ -177,8 +264,18 @@ fn render_messages_at_width<'a>(
         // already marks where the unseen messages begin. Stacking both is noise.
         if read_marker == Some(i) && !history_markers.contains(&i) && i < msgs.len()
         {
-            messages.push(divider("new messages", Color::from_rgb(0.60, 0.40, 0.40)));
+            let r = row;
+            row += 1;
+            if keep(r) {
+                let line = divider("new messages", Color::from_rgb(0.60, 0.40, 0.40));
+                messages.push((rows[r].0, measured(line, rows[r].0, width, heights)));
+            }
         }
+
+        let r = row;
+        row += 1;
+        if !keep(r) { continue; }
+        let key = rows[r].0;
 
         match m
         {
@@ -333,7 +430,7 @@ fn render_messages_at_width<'a>(
                 } else {
                     actions.on_double_click(Message::QuoteMessage { id: message_id })
                 };
-                messages.push(super::identity::instance(actions.into(), message_id));
+                messages.push((key, measured(super::identity::instance(actions.into(), message_id), key, width, heights)));
             }
             RoomMessage::Event { kind, nick, received } =>
             {
@@ -376,12 +473,17 @@ fn render_messages_at_width<'a>(
                     .padding(4)
                     .width(Fill)
                     .into();
-                messages.push(event_element);
+                messages.push((key, measured(event_element, key, width, heights)));
             }
         }
     }
+    debug_assert_eq!(row, rows.len());
+    if end < rows.len() {
+        let height = virtual_rows::span(&row_heights[end..], SPACING);
+        messages.push((SPACER_BELOW, iced::widget::Space::new().width(Fill).height(height).into()));
+    }
 
-    let content = container(column(messages).spacing(2).width(Fill));
+    let content = container(virtual_rows::rows(messages, SPACING));
     let scroll = scrollable(content)
     .id(Id::new(MESSAGE_SCROLL_ID))
     // Bottom-anchored: pins to the newest message, and — crucially — keeps the
@@ -640,6 +742,13 @@ fn bottom_controls(state: &Snack) -> Element<'_, Message>
     column![selection, find, input_row(state)].into()
 }
 
+// The last reported scroll position of this conversation's transcript.
+fn transcript_viewport(state: &Snack) -> Option<(f32, f32)>
+{
+    state.transcript_viewport.filter(|viewport| viewport.context == state.composer_id)
+        .map(|viewport| (viewport.offset_from_bottom, viewport.height))
+}
+
 pub fn view(state: &Snack) -> Element<'_, Message>
 {
     let context = state.navigation_context();
@@ -693,6 +802,7 @@ fn view_content(state: &Snack) -> Element<'_, Message>
                 &room.messages, room.read_marker, &room.history_markers, Some(&room.own_nick),
                 room.more_history(), highlight.as_ref(), &state.selected_msgs,
                 &state.body_editors, state.body_drag.is_some(), state.cmd_down, state.composer_id, state.selection_id,
+                transcript_viewport(state), &state.row_heights,
             );
 
             let col = column![topic_label, messages, bottom_controls(state)].spacing(8);
@@ -732,6 +842,7 @@ fn view_content(state: &Snack) -> Element<'_, Message>
                 &chat.messages, chat.read_marker, &[], my_nick,
                 chat.more_history(), highlight.as_ref(), &state.selected_msgs,
                 &state.body_editors, state.body_drag.is_some(), state.cmd_down, state.composer_id, state.selection_id,
+                transcript_viewport(state), &state.row_heights,
             );
 
             let col = column![header, messages, bottom_controls(state)].spacing(8);
@@ -934,7 +1045,7 @@ mod tests
         let messages = vec![RoomMessage::Chat { id: 11, from: "a".repeat(128), body: "selected message".into(), received: chrono::Utc::now(), status: ChatStatus::Confirmed }];
         let editors = HashMap::from([(11, text_editor::Content::with_text("selected message"))]);
         let selected = HashSet::new();
-        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default());
         let mut tree = Tree::new(&widget);
         let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, iced::Size::new(1000.0, 300.0)));
         let mut focus = Focus { set: true, found: false };
@@ -972,7 +1083,7 @@ mod tests
                         ];
                         let editors = HashMap::from([(11, text_editor::Content::with_text("first complete message")), (12, text_editor::Content::with_text("second complete message"))]);
                         let selected = HashSet::from([11]);
-                        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+                        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default());
                         let mut tree = Tree::new(&widget);
                         let size = iced::Size::new(width, 300.0);
                         let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, size));
@@ -993,6 +1104,62 @@ mod tests
                 }
             }
         }
+    }
+
+    #[test]
+    fn only_rows_near_the_viewport_are_built_and_the_content_height_is_unchanged()
+    {
+        use iced::advanced::widget::{Operation, operation::Scrollable};
+        #[derive(Default)]
+        struct Probe { names: Vec<String>, content: Option<iced::Rectangle> }
+        impl Operation for Probe {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) { operate(self); }
+            fn text(&mut self, _id: Option<&Id>, _bounds: iced::Rectangle, text: &str) {
+                if let Some(name) = text.strip_suffix(": ") { self.names.push(name.into()); }
+            }
+            fn scrollable(&mut self, id: Option<&Id>, _bounds: iced::Rectangle, content: iced::Rectangle, _translation: iced::Vector, _state: &mut dyn Scrollable) {
+                if id == Some(&Id::new(MESSAGE_SCROLL_ID)) { self.content = Some(content); }
+            }
+        }
+        let received = chrono::Utc::now();
+        let messages: Vec<RoomMessage> = (0..300).map(|i| if i % 10 == 9 {
+            RoomMessage::Event { kind: EventKind::Joined, nick: format!("guest{i}"), received }
+        } else {
+            RoomMessage::Chat { id: i, from: format!("user{i}"), body: "word ".repeat(1 + (i as usize * 7) % 60), received, status: ChatStatus::Confirmed }
+        }).collect();
+        let editors: HashMap<i64, text_editor::Content> = messages.iter().filter_map(|m| match m {
+            RoomMessage::Chat { id, body, .. } => Some((*id, text_editor::Content::with_text(body))),
+            _ => None,
+        }).collect();
+        let selected = HashSet::new();
+        let renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(iced::Font::DEFAULT, iced::Pixels(14.0)));
+        let heights = crate::ui::virtual_rows::HeightCache::default();
+        let probe = |dragging: bool, viewport: Option<(f32, f32)>| {
+            let mut widget = render_messages(&messages, Some(150), &[], None, true, None, &selected, &editors, dragging, false,
+                uuid::Uuid::nil(), uuid::Uuid::nil(), viewport, &heights);
+            let mut tree = Tree::new(&widget);
+            let size = iced::Size::new(800.0, 600.0);
+            let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, size));
+            let mut probe = Probe::default();
+            widget.as_widget_mut().operate(&mut tree, Layout::new(&node), &renderer, &mut probe);
+            probe
+        };
+        // A selection drag builds every row; that also measures them all.
+        let full = probe(true, None);
+        assert_eq!(full.names.len(), 270);
+        let full_height = full.content.unwrap().height;
+
+        let bottom = probe(false, Some((0.0, 600.0)));
+        assert!(bottom.names.len() < 60, "built {} rows at the bottom", bottom.names.len());
+        assert_eq!(bottom.names.last().map(String::as_str), Some("user298"));
+        assert!((bottom.content.unwrap().height - full_height).abs() < 0.5, "{} != {full_height}", bottom.content.unwrap().height);
+
+        // Scrolled up: the rows around that position are built instead.
+        let middle = probe(false, Some((full_height / 2.0, 600.0)));
+        assert!(middle.names.len() < 60 && !middle.names.iter().any(|name| name == "user298") && !middle.names.iter().any(|name| name == "user0"));
+        assert!((middle.content.unwrap().height - full_height).abs() < 0.5);
+        let top = probe(false, Some((full_height, 600.0)));
+        assert_eq!(top.names.first().map(String::as_str), Some("user0"));
     }
 
     #[test]
@@ -1019,7 +1186,7 @@ mod tests
             let mut tree;
             let point;
             {
-                let mut widget = render_messages(&old, None, &[], None, false, None, &selected, &editors, false, false, context, uuid::Uuid::new_v4());
+                let mut widget = render_messages(&old, None, &[], None, false, None, &selected, &editors, false, false, context, uuid::Uuid::new_v4(), None, &Default::default());
                 tree = Tree::new(&widget);
                 let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, bounds.size()));
                 let mut target = NickBounds(None);
@@ -1032,7 +1199,7 @@ mod tests
                 }
                 assert!(!output.iter().any(|message| matches!(message, Message::ScopedTranscript { action: crate::message::TranscriptAction::Quote(_), .. })));
             }
-            let mut widget = render_messages(&new, None, &[], None, false, None, &selected, &editors, false, false, context, uuid::Uuid::new_v4());
+            let mut widget = render_messages(&new, None, &[], None, false, None, &selected, &editors, false, false, context, uuid::Uuid::new_v4(), None, &Default::default());
             tree.diff(widget.as_widget());
             let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, bounds.size()));
             let mut output = Vec::new();
@@ -1057,7 +1224,7 @@ mod tests
         for selecting in [false, true]
         {
             let selected = if selecting { HashSet::from([11]) } else { HashSet::new() };
-            let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, !selecting, uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+            let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, !selecting, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default());
             let mut tree = Tree::new(&widget);
             let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(600.0, 80.0));
             let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, bounds.size()));

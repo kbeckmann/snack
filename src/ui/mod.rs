@@ -11,6 +11,7 @@ pub mod members;
 
 pub mod selection_area;
 pub(crate) mod search_scroll;
+pub(crate) mod virtual_rows;
 
 // Keep compact forms centered while letting long errors and recovery controls
 // remain reachable in constrained windows. Scrolling retains the full text.
