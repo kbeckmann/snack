@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 name = "libxmpp"
-version = "0.3.1"
+version = "0.3.1+patched"
 build = false
 autolib = false
 autobins = false
