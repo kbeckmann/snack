@@ -83,7 +83,19 @@ struct LayoutScrollGuard<'a> {
     pending: bool,
 }
 
+// What Snack derives from a transcript scroll report: the offset from the end
+// (to the pixel) and the at-bottom / near-top flags (as in MessagesScrolled).
+type ScrollKey = (i64, bool, bool);
+
+fn scroll_key(viewport: &iced::widget::scrollable::Viewport) -> ScrollKey {
+    let overflow = viewport.content_bounds().height - viewport.bounds().height;
+    let offset = viewport.absolute_offset().y;
+    (offset.round() as i64, overflow <= 0.0 || offset <= overflow * 0.02, overflow > 0.0 && offset >= overflow * 0.92)
+}
+
 impl Widget<Message, iced::Theme, iced::Renderer> for LayoutScrollGuard<'_> {
+    fn tag(&self) -> iced::advanced::widget::tree::Tag { iced::advanced::widget::tree::Tag::of::<Option<ScrollKey>>() }
+    fn state(&self) -> iced::advanced::widget::tree::State { iced::advanced::widget::tree::State::new(None::<ScrollKey>) }
     fn children(&self) -> Vec<Tree> { vec![Tree::new(&self.content)] }
     fn diff(&self, tree: &mut Tree) { tree.diff_children(std::slice::from_ref(&self.content)); }
     fn size(&self) -> Size<Length> { self.content.as_widget().size() }
@@ -103,8 +115,36 @@ impl Widget<Message, iced::Theme, iced::Renderer> for LayoutScrollGuard<'_> {
             let mut local = Shell::new(&mut messages);
             self.content.as_widget_mut().update(&mut tree.children[0], event, layout, cursor, renderer, clipboard, &mut local, viewport);
             shell.merge(local, |message| match message { Message::MessagesScrolled(_) => Message::Ignore, other => other });
-        } else {
-            self.content.as_widget_mut().update(&mut tree.children[0], event, layout, cursor, renderer, clipboard, shell, viewport);
+            return;
+        }
+        // The scrollable reports its viewport whenever its bounds change, e.g.
+        // every frame of a live resize. Each report is a message, and any
+        // message makes iced rebuild and re-lay out the whole UI. Forward a
+        // report only when it changes what Snack derives from it.
+        let mut messages = Vec::new();
+        let mut local = Shell::new(&mut messages);
+        self.content.as_widget_mut().update(&mut tree.children[0], event, layout, cursor, renderer, clipboard, &mut local, viewport);
+        let status = local.event_status();
+        let redraw = local.redraw_request();
+        let (layout_invalid, widgets_invalid) = (local.is_layout_invalid(), local.are_widgets_invalid());
+        shell.input_method_mut().merge(local.input_method());
+        drop(local);
+        if status == iced::event::Status::Captured { shell.capture_event(); }
+        match redraw {
+            iced::window::RedrawRequest::NextFrame => shell.request_redraw(),
+            iced::window::RedrawRequest::At(at) => shell.request_redraw_at(at),
+            iced::window::RedrawRequest::Wait => {}
+        }
+        if layout_invalid { shell.invalidate_layout(); }
+        if widgets_invalid { shell.invalidate_widgets(); }
+        let last = tree.state.downcast_mut::<Option<ScrollKey>>();
+        for message in messages {
+            if let Message::MessagesScrolled(viewport) = &message {
+                let key = scroll_key(viewport);
+                if *last == Some(key) { continue; }
+                *last = Some(key);
+            }
+            shell.publish(message);
         }
     }
     fn mouse_interaction(&self, tree: &Tree, layout: Layout<'_>,
