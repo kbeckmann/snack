@@ -1683,7 +1683,7 @@ fn tab_from_a_focused_message_body_returns_to_the_composer() {
     assert!(matches!(focus.as_slice(), [Message::FocusComposer { context }] if *context == s.composer_id), "{focus:?}");
     assert!(s.update(focus[0].clone()).units() > 0, "the composer is focused");
     // A request from a previous conversation's view does nothing.
-    let stale = Message::FocusComposer { context: uuid::Uuid::new_v4() };
+    let stale = Message::FocusComposer { context: crate::uuid::Uuid::new_v4() };
     assert_eq!(s.update(stale).units(), 0);
 }
 
@@ -4007,7 +4007,7 @@ fn chronological_reordering_preserves_boundaries_and_trims_the_oldest_rows() {
 fn search_positions_the_actual_result_with_uneven_message_heights() {
     use iced::advanced::widget::operation::{Operation, Outcome, Scrollable, black_box};
     struct Geometry {
-        token: uuid::Uuid,
+        token: crate::uuid::Uuid,
         scroll: Option<(iced::Rectangle, iced::Rectangle, iced::Vector)>,
         hit: Option<iced::Rectangle>,
     }
@@ -4073,7 +4073,7 @@ fn search_positions_the_actual_result_with_uneven_message_heights() {
     }
 }
 
-fn search_scroll_layout(content_height: f32, relative_y: f32, token: uuid::Uuid)
+fn search_scroll_layout(content_height: f32, relative_y: f32, token: crate::uuid::Uuid)
     -> (Option<iced::widget::scrollable::Viewport>, Message)
 {
     use iced::advanced::widget::operation::{Operation, Outcome, black_box};
@@ -4112,7 +4112,7 @@ fn search_scroll_layout(content_height: f32, relative_y: f32, token: uuid::Uuid)
 }
 
 fn scroll_viewport(content_height: f32, relative_y: f32) -> iced::widget::scrollable::Viewport {
-    search_scroll_layout(content_height, relative_y, uuid::Uuid::new_v4()).0.expect("overflow redraw publishes geometry")
+    search_scroll_layout(content_height, relative_y, crate::uuid::Uuid::new_v4()).0.expect("overflow redraw publishes geometry")
 }
 
 fn transcript_wheel_events(s: &Snack) -> Vec<Message> {
@@ -4285,7 +4285,7 @@ fn pending_search_scroll_uses_the_current_widget_and_yields_to_user_scrolling() 
                 &mut iced::advanced::clipboard::Null, &mut shell, &bounds);
         }
         assert!(!messages.iter().any(|message| matches!(message, Message::ScopedTranscript { action: crate::message::TranscriptAction::Scrolled { .. }, .. })), "initial layout must not cancel the jump");
-        let mut stale = crate::ui::search_scroll::SearchScroll::new(uuid::Uuid::new_v4());
+        let mut stale = crate::ui::search_scroll::SearchScroll::new(crate::uuid::Uuid::new_v4());
         widget.as_widget_mut().operate(&mut tree, Layout::new(&node), &r, &mut black_box(&mut stale));
         assert!(matches!(stale.finish(), Outcome::Some(Message::SearchViewport { at_bottom: false, .. })), "a missing marker must finish without scrolling or chaining");
         let mut operation: Box<dyn Operation<Message>> = Box::new(crate::ui::search_scroll::SearchScroll::new(token));
@@ -5976,7 +5976,7 @@ fn a_room_occupant_cannot_forge_a_delivery_failure_for_the_room() {
     s.history.as_ref().unwrap().disable_reads();
     let _ = s.update(delivery_error(&message.origin_id, "room@conference/mallory", "cancel"));
     assert!(s.rejected_sends.is_empty());
-    let _ = s.update(delivery_error(&uuid::Uuid::new_v4().to_string(), "room@conference", "cancel"));
+    let _ = s.update(delivery_error(&crate::uuid::Uuid::new_v4().to_string(), "room@conference", "cancel"));
     assert!(s.rejected_sends.is_empty());
     let _ = s.update(delivery_error(&message.origin_id, "room@conference", "cancel"));
     assert_eq!(s.rejected_sends.len(), 1);
@@ -6494,7 +6494,7 @@ fn failed_close_keeps_undo_and_stale_discard_cannot_close_a_kept_window() {
 #[test]
 fn close_waits_for_unpersisted_messages_but_not_the_durable_outbox() {
     let mut s = state();
-    s.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: uuid::Uuid::new_v4(),
+    s.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: crate::uuid::Uuid::new_v4(),
         account: None, conversation: "alice@example".into(), sender: "alice".into(), body: "unsaved incoming".into(),
         received: chrono::Utc::now(), delayed: false, stanza_id: None, temp_id: -500,
         outbox_id: None, own_origin: None, own_room_origin: false, allow_outgoing_fuzzy: false,
@@ -6878,7 +6878,7 @@ fn detached_best_effort_failure_is_persisted_after_history_reads_recover() {
     s.bound_jid = Some("canonical@old-server/device".into());
     s.saved_config.jid = Some(profile.into());
     let old = storage::open_history(profile, Some(profile)).unwrap();
-    let origin = uuid::Uuid::new_v4().to_string();
+    let origin = crate::uuid::Uuid::new_v4().to_string();
     old.store_unqueued_direct(&origin, "alice@remote", "previous", "best effort send", chrono::Utc::now(), storage::history::UnqueuedDelivery::Submitted).unwrap();
     old.disable_reads();
     s.history = Some(old);
@@ -7582,7 +7582,7 @@ fn recovered_unqueued_direct_history_continues_until_all_batches_are_saved() {
             id, from: "me".into(), body: body.clone(), received, status: ChatStatus::Sending(id),
         });
         s.unqueued_dm_sends.push(crate::app::UnqueuedDmSend {
-            account: Some("me@example".into()), command_id: id, origin_id: uuid::Uuid::new_v4().to_string(),
+            account: Some("me@example".into()), command_id: id, origin_id: crate::uuid::Uuid::new_v4().to_string(),
             conversation: "alice@example".into(), sender: "me".into(), body, received, message_id: id,
             state: storage::history::UnqueuedDelivery::Unconfirmed, dirty: true, awaiting_result: true,
         });
@@ -7608,14 +7608,14 @@ fn detached_origins_are_stored_before_their_archive_copies_are_reconciled() {
     let mut s = state();
     s.connected_jid = Some("current@example/device".into());
     s.history = Some(storage::open_history("current@example", Some("current@example")).unwrap());
-    let origin = uuid::Uuid::new_v4().to_string();
+    let origin = crate::uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now();
     s.unqueued_dm_sends.push(crate::app::UnqueuedDmSend {
         account: Some("old@example".into()), command_id: -100, origin_id: origin.clone(), conversation: "alice@example".into(),
         sender: "old".into(), body: "same logical send".into(), received: now, message_id: -101,
         state: storage::history::UnqueuedDelivery::Unconfirmed, dirty: true, awaiting_result: false,
     });
-    s.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: uuid::Uuid::new_v4(),
+    s.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: crate::uuid::Uuid::new_v4(),
         account: Some("old@example".into()), conversation: "alice@example".into(), sender: "old".into(), body: "same logical send".into(),
         received: now - chrono::Duration::days(1), delayed: true, stanza_id: Some("archive-copy".into()), temp_id: -102,
         outbox_id: None, own_origin: Some(origin), own_room_origin: false, allow_outgoing_fuzzy: false,
@@ -7637,7 +7637,7 @@ fn detached_history_recovery_is_batched_and_keeps_writes_when_store_is_unavailab
     let legacy = storage::history_path().unwrap();
     std::fs::create_dir_all(&legacy).unwrap(); // Prevent opening the history store.
     for index in 0..HISTORY_RETRY_BATCH + 7 {
-        s.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: uuid::Uuid::new_v4(),
+        s.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: crate::uuid::Uuid::new_v4(),
             account: Some("old@example".into()), conversation: "alice@example".into(), sender: "alice".into(), body: format!("old {index}"),
             received: chrono::Utc::now(), delayed: false, stanza_id: Some(format!("old-{index}")), temp_id: -(index as i64 + 1),
             outbox_id: None, own_origin: None, own_room_origin: false, allow_outgoing_fuzzy: false,
@@ -9593,9 +9593,9 @@ fn global_notices_preserve_chat_space_and_recovery_actions_with_long_errors()
             s.message_input = text_editor::Content::with_text("draft\u{7} needs cleanup");
             let error = "Long recovery error details\n".repeat(300);
             s.settings_save_error = Some(error.clone());
-            let token = uuid::Uuid::new_v4();
+            let token = crate::uuid::Uuid::new_v4();
             s.pending_close = Some(crate::app::PendingClose { window: iced::window::Id::unique(), token, draining: false, discard: false });
-            let rejected = uuid::Uuid::new_v4();
+            let rejected = crate::uuid::Uuid::new_v4();
             if all_notices {
                 s.send_error = Some(error.clone());
                 s.rejected_sends.push(crate::app::RejectedSend { token: rejected, account: Some("me@example".into()), outbox_id: 1,
@@ -9868,7 +9868,7 @@ async fn room_replay_needs_the_queued_origin_to_confirm_a_send()
         delay: Some(::xmpp::Delay { stamp: Some("invalid stamp".into()), from: None, reason: None }),
         stanza_id: None, origin_id: Some(origin_id),
     });
-    let _ = s.update(Message::XmppEvent(replay(uuid::Uuid::new_v4().to_string()).await));
+    let _ = s.update(Message::XmppEvent(replay(crate::uuid::Uuid::new_v4().to_string()).await));
     assert_eq!(s.history.as_ref().unwrap().load_outbox().unwrap().len(), 1);
     assert!(s.rooms[0].messages.iter().any(|message| matches!(message,
         room::message::Message::Chat { id, status, .. } if *id == pending_id && *status == pending_status)));
@@ -10259,7 +10259,7 @@ fn archive_merges_remap_search_results_and_preserve_the_focused_message()
             let find = s.find.as_mut().unwrap();
             assert_eq!(find.matches.len(), 3);
             find.index = find.matches.iter().position(|hit| hit.id == focused).unwrap();
-            let old_scroll = uuid::Uuid::new_v4();
+            let old_scroll = crate::uuid::Uuid::new_v4();
             find.pending_scroll = Some(old_scroll);
             find.scroll_id = old_scroll;
             s.message_input = text_editor::Content::with_text("keep this draft");
@@ -10418,7 +10418,7 @@ fn corrected_message_times_reorder_find_hits_without_changing_focus_or_conversat
                 let neighbour = find.matches[0].id;
                 let corrected = find.matches[1].id;
                 find.index = usize::from(focus_corrected);
-                let old_scroll = uuid::Uuid::new_v4();
+                let old_scroll = crate::uuid::Uuid::new_v4();
                 find.pending_scroll = Some(old_scroll);
                 find.scroll_id = old_scroll;
                 let _ = s.update(Message::XmppEvent(event("needle corrected", corrected_seconds, true)));
@@ -10589,7 +10589,7 @@ fn failed_report_lookups_do_not_starve_later_unqueued_reports()
         s.pending_message_errors.push(error(queued.origin_id));
     }
     let origins: Vec<_> = (0..7).map(|i| {
-        let origin = uuid::Uuid::new_v4().to_string();
+        let origin = crate::uuid::Uuid::new_v4().to_string();
         h.store_unqueued_direct(&origin, "alice@example", "me", &format!("unqueued-{i}"), chrono::Utc::now(), UnqueuedDelivery::Unconfirmed).unwrap();
         s.pending_message_errors.push(error(origin.clone()));
         origin
@@ -10620,7 +10620,7 @@ fn detached_retries_rotate_between_busy_accounts()
     let mut s = Snack::test_state();
     for (owner, count) in [("a-busy@example", 2 * HISTORY_RETRY_BATCH + 7), ("z-waiting@example", 1)] {
         for index in 0..count {
-            s.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: uuid::Uuid::new_v4(),
+            s.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: crate::uuid::Uuid::new_v4(),
                 account: Some(owner.into()), conversation: "alice@example".into(), sender: "alice".into(), body: format!("{owner}-{index}"),
                 received: chrono::Utc::now(), delayed: false, stanza_id: Some(format!("{owner}-{index}")), temp_id: -(index as i64 + 1),
                 outbox_id: None, own_origin: None, own_room_origin: false, allow_outgoing_fuzzy: false,
@@ -10711,7 +10711,7 @@ fn detached_retries_bound_failed_opens_and_resume_at_the_next_account()
     let legacy = storage::history_path().unwrap();
     std::fs::create_dir_all(&legacy).unwrap(); // Every account open must fail.
     for index in 0..HISTORY_RETRY_BATCH + 7 {
-        s.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: uuid::Uuid::new_v4(),
+        s.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: crate::uuid::Uuid::new_v4(),
             account: Some(format!("blocked-{index:03}@example")), conversation: "alice@example".into(), sender: "alice".into(), body: "keep me".into(),
             received: chrono::Utc::now(), delayed: false, stanza_id: None, temp_id: -(index as i64 + 1),
             outbox_id: None, own_origin: None, own_room_origin: false, allow_outgoing_fuzzy: false,
@@ -11110,7 +11110,7 @@ fn room_replay_checks_the_archive_when_join_history_lacks_the_delivered_copy() {
         query_id: query_id.into(), from: format!("room@example/{nick}"), to: None, body: "room only once".into(),
         timestamp: chrono::Utc::now(), stanza_id: Some(sid.into()), origin_id: Some(origin.into()),
     });
-    let _ = s.update(archived(&query_id, "alice", &uuid::Uuid::new_v4().to_string(), "someone-else"));
+    let _ = s.update(archived(&query_id, "alice", &crate::uuid::Uuid::new_v4().to_string(), "someone-else"));
     assert_eq!(s.history.as_ref().unwrap().load_outbox().unwrap().len(), 1);
     let _ = s.update(archived(&query_id, "me", &origin, "delivered"));
     assert!(s.history.as_ref().unwrap().load_outbox().unwrap().is_empty());
@@ -11243,7 +11243,7 @@ fn frame_cost() {
 #[test]
 #[ignore]
 fn incoming_cost() {
-    let dir = std::env::temp_dir().join(format!("snack-bench-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("snack-bench-{}", crate::uuid::Uuid::new_v4()));
     let mut s = state();
     s.state = AppState::Connected;
     s.connected_jid = Some("me@example/device".into());
@@ -11274,7 +11274,7 @@ unsafe extern "C" { fn getrusage(who: i32, usage: *mut libc_rusage) -> i32; }
 #[test]
 #[ignore]
 fn send_cost() {
-    let dir = std::env::temp_dir().join(format!("snack-bench-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("snack-bench-{}", crate::uuid::Uuid::new_v4()));
     let mut s = state();
     s.state = AppState::Connected;
     s.connected_jid = Some("me@example/device".into());
@@ -11506,9 +11506,9 @@ fn only_the_current_saved_password_unlock_can_restore_the_login() {
     let loaded = |token, jid: &str| Message::SavedPasswordLoaded { token, jid: jid.into(), result: UnlockedPassword(Ok(Some("secret".into()))) };
 
     // A result nobody is waiting for, or for another account, is ignored.
-    let _ = s.update(loaded(uuid::Uuid::new_v4(), jid));
+    let _ = s.update(loaded(crate::uuid::Uuid::new_v4(), jid));
     assert!(s.state == AppState::Login);
-    let token = uuid::Uuid::new_v4();
+    let token = crate::uuid::Uuid::new_v4();
     s.saved_login_unlock = Some(token);
     let _ = s.update(loaded(token, "other@example"));
     assert!(s.state == AppState::Login && s.saved_login_unlock.is_none());

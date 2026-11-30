@@ -27,8 +27,8 @@ struct FindHighlight
 {
     match_ids: HashSet<i64>,
     current_id: Option<i64>,
-    pending_scroll: Option<uuid::Uuid>,
-    scroll_id: uuid::Uuid,
+    pending_scroll: Option<crate::uuid::Uuid>,
+    scroll_id: crate::uuid::Uuid,
 }
 
 // Split text into alternating (plain, url) fragments.
@@ -148,8 +148,8 @@ fn render_messages<'a>(
     body_editors: &'a HashMap<i64, text_editor::Content>,
     dragging: bool,
     primary_down: bool,
-    context: uuid::Uuid,
-    selection: uuid::Uuid,
+    context: crate::uuid::Uuid,
+    selection: crate::uuid::Uuid,
     viewport: Option<(f32, f32)>,
     heights: &crate::ui::virtual_rows::HeightCache,
     previews: &'a HashMap<String, Preview>,
@@ -212,8 +212,8 @@ fn render_messages_at_width<'a>(
     body_editors: &'a HashMap<i64, text_editor::Content>,
     dragging: bool,
     primary_down: bool,
-    context: uuid::Uuid,
-    selection: uuid::Uuid,
+    context: crate::uuid::Uuid,
+    selection: crate::uuid::Uuid,
     size: iced::Size,
     viewport: Option<(f32, f32)>,
     heights: &crate::ui::virtual_rows::HeightCache,
@@ -565,7 +565,7 @@ fn render_messages_at_width<'a>(
     super::identity::instance(scroll, ("transcript", context))
 }
 
-fn transcript_event(context: uuid::Uuid, selection: uuid::Uuid, search: Option<uuid::Uuid>, message: Message) -> Message {
+fn transcript_event(context: crate::uuid::Uuid, selection: crate::uuid::Uuid, search: Option<crate::uuid::Uuid>, message: Message) -> Message {
     use crate::message::TranscriptAction;
     let action = match message {
         Message::SelectMessage { id } => TranscriptAction::Select(id),
@@ -691,7 +691,7 @@ fn input_row(state: &Snack) -> Element<'_, Message>
 
 // A small bar shown while one or more messages are selected: a count plus Copy
 // and Clear affordances, so the feature is usable without the keyboard shortcut.
-fn selection_bar(count: usize, context: uuid::Uuid, selection: uuid::Uuid) -> Element<'static, Message>
+fn selection_bar(count: usize, context: crate::uuid::Uuid, selection: crate::uuid::Uuid) -> Element<'static, Message>
 {
     let label_color = Color::from_rgb(0.55, 0.59, 0.65);
     let label = if count == 1
@@ -1031,7 +1031,7 @@ mod tests
                 assert!(!messages.iter().any(|message| matches!(message, Message::ScopedComposer { action: crate::message::ComposerAction::Send, .. })));
             }
             // Loading another conversation gives its composer a new identity.
-            if changed_context { state.composer_id = uuid::Uuid::new_v4(); }
+            if changed_context { state.composer_id = crate::uuid::Uuid::new_v4(); }
             state.message_input = text_editor::Content::with_text("new private draft");
             let mut widget = input_row(&state);
             tree.diff(widget.as_widget());
@@ -1116,7 +1116,7 @@ mod tests
         let messages = vec![RoomMessage::Chat { id: 11, from: "a".repeat(128), body: "selected message".into(), received: chrono::Utc::now(), status: ChatStatus::Confirmed }];
         let editors = HashMap::from([(11, text_editor::Content::with_text("selected message"))]);
         let selected = HashSet::new();
-        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
+        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, crate::uuid::Uuid::new_v4(), crate::uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
         let mut tree = Tree::new(&widget);
         let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, iced::Size::new(1000.0, 300.0)));
         let mut focus = Focus { set: true, found: false };
@@ -1154,7 +1154,7 @@ mod tests
                         ];
                         let editors = HashMap::from([(11, text_editor::Content::with_text("first complete message")), (12, text_editor::Content::with_text("second complete message"))]);
                         let selected = HashSet::from([11]);
-                        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
+                        let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, false, crate::uuid::Uuid::new_v4(), crate::uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
                         let mut tree = Tree::new(&widget);
                         let size = iced::Size::new(width, 300.0);
                         let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, size));
@@ -1207,7 +1207,7 @@ mod tests
         let heights = crate::ui::virtual_rows::HeightCache::default();
         let probe = |dragging: bool, viewport: Option<(f32, f32)>| {
             let mut widget = render_messages(&messages, Some(150), &[], None, true, None, &selected, &editors, dragging, false,
-                uuid::Uuid::nil(), uuid::Uuid::nil(), viewport, &heights, no_previews(), no_animations());
+                crate::uuid::Uuid::nil(), crate::uuid::Uuid::nil(), viewport, &heights, no_previews(), no_animations());
             let mut tree = Tree::new(&widget);
             let size = iced::Size::new(800.0, 600.0);
             let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, size));
@@ -1246,7 +1246,7 @@ mod tests
         }
         let renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(iced::Font::DEFAULT, iced::Pixels(14.0)));
         for replace in [false, true] {
-            let context = uuid::Uuid::new_v4();
+            let context = crate::uuid::Uuid::new_v4();
             let selected = HashSet::new();
             let editors = HashMap::from([(11, text_editor::Content::with_text("first")), (12, text_editor::Content::with_text("other"))]);
             let received = chrono::Utc::now();
@@ -1257,7 +1257,7 @@ mod tests
             let mut tree;
             let point;
             {
-                let mut widget = render_messages(&old, None, &[], None, false, None, &selected, &editors, false, false, context, uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
+                let mut widget = render_messages(&old, None, &[], None, false, None, &selected, &editors, false, false, context, crate::uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
                 tree = Tree::new(&widget);
                 let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, bounds.size()));
                 let mut target = NickBounds(None);
@@ -1270,7 +1270,7 @@ mod tests
                 }
                 assert!(!output.iter().any(|message| matches!(message, Message::ScopedTranscript { action: crate::message::TranscriptAction::Quote(_), .. })));
             }
-            let mut widget = render_messages(&new, None, &[], None, false, None, &selected, &editors, false, false, context, uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
+            let mut widget = render_messages(&new, None, &[], None, false, None, &selected, &editors, false, false, context, crate::uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
             tree.diff(widget.as_widget());
             let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, bounds.size()));
             let mut output = Vec::new();
@@ -1295,7 +1295,7 @@ mod tests
         for selecting in [false, true]
         {
             let selected = if selecting { HashSet::from([11]) } else { HashSet::new() };
-            let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, !selecting, uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
+            let mut widget = render_messages(&messages, None, &[], None, false, None, &selected, &editors, false, !selecting, crate::uuid::Uuid::new_v4(), crate::uuid::Uuid::new_v4(), None, &Default::default(), no_previews(), no_animations());
             let mut tree = Tree::new(&widget);
             let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(600.0, 80.0));
             let node = widget.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(iced::Size::ZERO, bounds.size()));

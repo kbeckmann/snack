@@ -208,7 +208,7 @@ impl Snack
             }
             return None;
         }
-        let receipt = uuid::Uuid::new_v4();
+        let receipt = crate::uuid::Uuid::new_v4();
         if let Some(h) = &self.history
         {
             match h.store_received(receipt, conversation, sender, body, received, delayed, stanza_id, allow_outgoing_fuzzy)
@@ -283,7 +283,7 @@ impl Snack
                     })
             });
         let temp_id = known_id.unwrap_or_else(|| self.next_pending_id());
-        self.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: uuid::Uuid::new_v4(),
+        self.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: crate::uuid::Uuid::new_v4(),
             account, conversation: conversation.into(), sender: sender.into(), body: body.into(), received,
             delayed, stanza_id: stanza_id.map(str::to_string), temp_id, outbox_id: None,
             own_origin: Some(origin.into()), own_room_origin: false, allow_outgoing_fuzzy: false,
@@ -394,7 +394,7 @@ impl Snack
                 if let Some(rejected) = self.rejected_sends.iter_mut().find(|send| send.account.as_deref() == Some(&owner) && send.outbox_id == id) {
                     rejected.reason = reason; rejected.saved = true;
                 } else {
-                    self.rejected_sends.push(crate::app::RejectedSend { token: uuid::Uuid::new_v4(), account: Some(owner.clone()),
+                    self.rejected_sends.push(crate::app::RejectedSend { token: crate::uuid::Uuid::new_v4(), account: Some(owner.clone()),
                         outbox_id: id, conversation, body, reason, saved: true });
                 }
             }
@@ -631,7 +631,7 @@ impl Snack
         if let Some(send) = self.rejected_sends.iter_mut().find(|send| id != 0 && send.account == account && send.outbox_id == id) {
             if !saved || send.saved { send.reason = reason; send.saved = saved; }
         } else {
-            self.rejected_sends.push(crate::app::RejectedSend { token: uuid::Uuid::new_v4(), account,
+            self.rejected_sends.push(crate::app::RejectedSend { token: crate::uuid::Uuid::new_v4(), account,
                 outbox_id: id, conversation, body, reason, saved: saved || id <= 0 });
         }
     }
@@ -1547,7 +1547,7 @@ impl Snack
 
     fn pause_catchup(&mut self, conv: &str, mut progress: crate::app::CatchupProgress) -> Task<Message> {
         progress.next_batch();
-        let token = uuid::Uuid::new_v4();
+        let token = crate::uuid::Uuid::new_v4();
         progress.continuation = Some(token);
         self.mam_catchup.insert(conv.to_string(), progress);
         delay_then(std::time::Duration::from_secs(5), Message::ContinueArchiveSync {
@@ -1593,7 +1593,7 @@ impl Snack
 
         if let Some(find) = self.find.as_mut() {
             find.pending_scroll = None;
-            find.scroll_id = uuid::Uuid::new_v4();
+            find.scroll_id = crate::uuid::Uuid::new_v4();
         }
         let mut error = None;
         let result = if query.trim().is_empty() {
@@ -1686,7 +1686,7 @@ impl Snack
 
         // The row's rendered bounds determine its scroll position, including
         // wrapped/multiline text, dividers, badges and link controls.
-        let token = uuid::Uuid::new_v4();
+        let token = crate::uuid::Uuid::new_v4();
         if let Some(find) = self.find.as_mut() { find.pending_scroll = Some(token); find.scroll_id = token; }
         return iced::advanced::widget::operate(crate::ui::search_scroll::SearchScroll::new(token));
     }
@@ -1800,7 +1800,7 @@ impl Snack
     // empty the editor when none is stashed.
     fn load_draft(&mut self, sel: Selection)
     {
-        self.composer_id = uuid::Uuid::new_v4();
+        self.composer_id = crate::uuid::Uuid::new_v4();
         self.send_error = None;
         // Matching draft text does not mean the previous room's completion
         // candidates belong to this conversation.
@@ -2323,7 +2323,7 @@ impl Snack
         // Only the active conversation is rendered, so keep its per-message body
         // editors reconciled after every state change.
         self.sync_body_editors();
-        if selection != self.selection_stamp() { self.selection_id = uuid::Uuid::new_v4(); }
+        if selection != self.selection_stamp() { self.selection_id = crate::uuid::Uuid::new_v4(); }
         return task;
     }
 
@@ -2359,7 +2359,7 @@ impl Snack
                     hit.conversation == focused.conversation && hit.id == focused.id))
                     .unwrap_or_else(|| find.index.min(find.matches.len().saturating_sub(1)));
                 find.pending_scroll = None;
-                find.scroll_id = uuid::Uuid::new_v4();
+                find.scroll_id = crate::uuid::Uuid::new_v4();
             }
         }
         if self.active_conv_jid().as_deref() != Some(conversation) { return; }
@@ -2439,7 +2439,7 @@ impl Snack
 
     fn begin_window_shutdown(&mut self, window: iced::window::Id, discard: bool) -> Task<Message> {
         if let Some(channel) = self.xmpp_cmd_rx.as_ref().filter(|_| matches!(self.state, AppState::Connected | AppState::Connecting)) {
-            self.pending_close = Some(crate::app::PendingClose { window, token: uuid::Uuid::new_v4(), draining: true, discard });
+            self.pending_close = Some(crate::app::PendingClose { window, token: crate::uuid::Uuid::new_v4(), draining: true, discard });
             channel.request_stop();
             Task::none()
         } else {
@@ -2643,8 +2643,8 @@ impl Snack
                 }
 
                 let account = jid.split('/').next().unwrap_or(&jid).to_string();
-                self.login_form_id = uuid::Uuid::new_v4();
-                self.composer_id = uuid::Uuid::new_v4();
+                self.login_form_id = crate::uuid::Uuid::new_v4();
+                self.composer_id = crate::uuid::Uuid::new_v4();
                 self.end_unqueued_attempts();
                 self.cancel_room_operations();
                 self.room_connections.clear();
@@ -2689,7 +2689,7 @@ impl Snack
             Message::CancelConnect =>
             {
                 if self.state != AppState::Connecting { return Task::none(); }
-                self.login_form_id = uuid::Uuid::new_v4();
+                self.login_form_id = crate::uuid::Uuid::new_v4();
                 // Revoke credential restoration immediately, but retain this
                 // account's incoming subscription until native close finishes.
                 self.finish_login_attempt();
@@ -2745,7 +2745,7 @@ impl Snack
                             // Retain the draining guard until the OS close runs.
                             return iced::window::close(close.window);
                         }
-                        self.pending_close = Some(crate::app::PendingClose { window: close.window, token: uuid::Uuid::new_v4(), draining: false, discard: false });
+                        self.pending_close = Some(crate::app::PendingClose { window: close.window, token: crate::uuid::Uuid::new_v4(), draining: false, discard: false });
                         // The connection is already closed. Preserve its draft
                         // before returning to login and exposing save recovery.
                         let _ = self.update_inner(Message::Disconnect);
@@ -2889,7 +2889,7 @@ impl Snack
                     {
                         // 'continue' is explicitly a warning, not a failed send.
                         if error_type == "continue" { return Task::none(); }
-                        if uuid::Uuid::parse_str(&origin_id).is_err() || from.as_ref().is_some_and(|from| from.len() > ::xmpp::MAX_JID_BYTES) { return Task::none(); }
+                        if crate::uuid::Uuid::parse_str(&origin_id).is_err() || from.as_ref().is_some_and(|from| from.len() > ::xmpp::MAX_JID_BYTES) { return Task::none(); }
                         let account = self.connected_jid.as_deref().map(|jid| jid.split('/').next().unwrap_or(jid).to_string());
                         let own_jid = self.own_jid().map(|jid| jid.split('/').next().unwrap_or(jid)).unwrap_or("").to_string();
                         let summary = match condition.as_str() {
@@ -2915,8 +2915,8 @@ impl Snack
                     }
                     xmpp::XmppEvent::Disconnected(reason) =>
                     {
-                        self.login_form_id = uuid::Uuid::new_v4();
-                        self.composer_id = uuid::Uuid::new_v4();
+                        self.login_form_id = crate::uuid::Uuid::new_v4();
+                        self.composer_id = crate::uuid::Uuid::new_v4();
                         error!("Disconnected: {}", reason);
                         // Terminal failures (including rejected reconnects) clear
                         // conversations below. Save the active draft first.
@@ -3262,7 +3262,7 @@ impl Snack
                                             && pending.stanza_id == stanza_id).map(|pending| pending.temp_id);
                                         let temp_id = pending_id.or(known_temp).unwrap_or_else(|| self.next_pending_id());
                                         if pending_id.is_none() {
-                                            self.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: uuid::Uuid::new_v4(),
+                                            self.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: crate::uuid::Uuid::new_v4(),
                                                 account, conversation: room.clone(), sender: nick.clone(), body: body.clone(), received: timestamp,
                                                 delayed: false, stanza_id: stanza_id.clone(), temp_id, outbox_id: None,
                                                 own_origin: Some(origin.clone()), own_room_origin: true, allow_outgoing_fuzzy: false,
@@ -3720,8 +3720,8 @@ impl Snack
                     channel.request_stop();
                     return Task::none();
                 }
-                self.login_form_id = uuid::Uuid::new_v4();
-                self.composer_id = uuid::Uuid::new_v4();
+                self.login_form_id = crate::uuid::Uuid::new_v4();
+                self.composer_id = crate::uuid::Uuid::new_v4();
                 self.finish_login_attempt();
                 // Preserve the active conversation's draft across logout.
                 self.stash_active_draft();
@@ -3778,7 +3778,7 @@ impl Snack
                         Err(error) => { self.config_notice = Some(error); return Task::none(); }
                     }
                 } else { (storage::load(), None) };
-                self.login_form_id = uuid::Uuid::new_v4();
+                self.login_form_id = crate::uuid::Uuid::new_v4();
                 self.saved_config = cfg;
                 self.config_notice = notice;
                 self.settings_save_error = None;
@@ -3809,7 +3809,7 @@ impl Snack
                 // the GUI thread on it: the window could not redraw or take
                 // input until the prompt was answered.
                 if self.saved_login_unlock.is_some() { return Task::none(); }
-                let token = uuid::Uuid::new_v4();
+                let token = crate::uuid::Uuid::new_v4();
                 self.saved_login_unlock = Some(token);
                 #[cfg(test)]
                 {
@@ -3837,7 +3837,7 @@ impl Snack
                     || self.saved_config.pending_credential_removals.contains(&jid) { return Task::none(); }
                 match result.0 {
                     Ok(Some(password)) => {
-                        self.login_form_id = uuid::Uuid::new_v4();
+                        self.login_form_id = crate::uuid::Uuid::new_v4();
                         self.jid_input = jid;
                         self.password_input = password;
                         self.auto_login_attempt = true;
@@ -4125,7 +4125,7 @@ impl Snack
                             warn!("Cannot queue message: persistent outbox unavailable; retaining input");
                             return Task::none();
                         }
-                        let origin_id = queued.as_ref().map(|item| item.origin_id.clone()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                        let origin_id = queued.as_ref().map(|item| item.origin_id.clone()).unwrap_or_else(|| crate::uuid::Uuid::new_v4().to_string());
                         if can_send_now
                         {
                             if self.xmpp_cmd_tx.is_some()
@@ -4219,7 +4219,7 @@ impl Snack
                             warn!("Cannot queue message: persistent outbox unavailable; retaining input");
                             return Task::none();
                         }
-                        let unqueued_attempt = if outbox_id.is_none() { Some((self.next_pending_id(), uuid::Uuid::new_v4().to_string())) } else { None };
+                        let unqueued_attempt = if outbox_id.is_none() { Some((self.next_pending_id(), crate::uuid::Uuid::new_v4().to_string())) } else { None };
                         if can_send_now
                         {
                             if self.xmpp_cmd_tx.is_some()
@@ -4246,7 +4246,7 @@ impl Snack
                             else {
                                 let temp_id = self.next_pending_id();
                                 let account = self.connected_jid.as_deref().map(|jid| jid.split('/').next().unwrap_or(jid).to_string());
-                                self.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: uuid::Uuid::new_v4(),
+                                self.pending_history_writes.push(crate::app::PendingHistoryWrite { receipt: crate::uuid::Uuid::new_v4(),
                                     account, conversation: conv.clone(), sender: own_nick.clone(), body: body.clone(),
                                     received, delayed: false, stanza_id: None, temp_id, outbox_id: Some(outbox_id), own_origin: None, own_room_origin: false, allow_outgoing_fuzzy: true,
                                 });
@@ -4313,7 +4313,7 @@ impl Snack
             }
             Message::ShowJoinPanel =>
             {
-                self.composer_id = uuid::Uuid::new_v4();
+                self.composer_id = crate::uuid::Uuid::new_v4();
                 self.stamp_active_read_marker(None);
                 self.show_join_panel = true;
                 self.join_input.clear();
@@ -4324,7 +4324,7 @@ impl Snack
             }
             Message::HideJoinPanel =>
             {
-                self.composer_id = uuid::Uuid::new_v4();
+                self.composer_id = crate::uuid::Uuid::new_v4();
                 self.show_join_panel = false;
                 self.join_error = None;
                 // The transcript widget was absent while the panel was open;
@@ -4360,7 +4360,7 @@ impl Snack
                 {
                     // Consume this form even when the attempt fails immediately.
                     // Queued input/submit events must not become a new retry.
-                    self.composer_id = uuid::Uuid::new_v4();
+                    self.composer_id = crate::uuid::Uuid::new_v4();
                     if let Err(error) = ::xmpp::validate_room_jid(&jid) {
                         self.join_error = Some(error.to_string());
                         return focus_join_input();
@@ -4718,7 +4718,7 @@ impl Snack
                 if saved && !self.has_unsaved_message_updates() {
                     return self.begin_window_shutdown(id, false);
                 }
-                self.pending_close = Some(crate::app::PendingClose { window: id, token: uuid::Uuid::new_v4(), draining: false, discard: false });
+                self.pending_close = Some(crate::app::PendingClose { window: id, token: crate::uuid::Uuid::new_v4(), draining: false, discard: false });
             }
             Message::SaveNotice { prompt, action } =>
             {

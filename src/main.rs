@@ -19,6 +19,7 @@ mod text;
 mod subscription;
 mod ui;
 mod update;
+mod uuid;
 mod view;
 mod xmpp;
 

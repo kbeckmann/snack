@@ -96,7 +96,7 @@ fn acquire_at(path: &Path, activation: Arc<Notify>) -> io::Result<Option<Instanc
     // lifetime of the app. Drop unblocks it with a self-connection.
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let port = listener.local_addr()?.port();
-    let token = uuid::Uuid::new_v4().to_string();
+    let token = crate::uuid::Uuid::new_v4().to_string();
     let endpoint = format!("{port} {token}");
     // Separate metadata from the locked file: Windows exclusive file locks can
     // also deny reads. Atomic replacement avoids a partial startup endpoint.
@@ -135,7 +135,7 @@ fn activate_existing(path: &Path) -> io::Result<()>
             let (port, token) = endpoint.split_once(' ').ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Invalid activation endpoint"))?;
             let port: u16 = port.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid activation port"))?;
             if token.len() != 36 { return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid activation token")); }
-            uuid::Uuid::parse_str(token).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid activation token"))?;
+            crate::uuid::Uuid::parse_str(token).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid activation token"))?;
             let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
             let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(200))?;
             stream.set_write_timeout(Some(Duration::from_millis(200)))?;
@@ -187,7 +187,7 @@ mod tests
 
     #[test]
     fn second_process_activates_the_owner_and_crash_releases_its_lock() {
-        let directory = std::env::temp_dir().join(format!("snack-instance-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-instance-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("instance.lock");
         let notify = Arc::new(Notify::new());
         let first = acquire_at(&path, notify.clone()).unwrap().unwrap();
@@ -218,7 +218,7 @@ mod tests
 
     #[test]
     fn activation_requires_the_private_token_and_survives_an_incomplete_client() {
-        let directory = std::env::temp_dir().join(format!("snack-activation-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-activation-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("instance.lock");
         let notify = Arc::new(Notify::new());
         let first = acquire_at(&path, notify.clone()).unwrap().unwrap();
@@ -226,7 +226,7 @@ mod tests
         let port: u16 = endpoint.split_once(' ').unwrap().0.parse().unwrap();
         let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
         client.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
-        client.write_all(uuid::Uuid::new_v4().to_string().as_bytes()).unwrap();
+        client.write_all(crate::uuid::Uuid::new_v4().to_string().as_bytes()).unwrap();
         let mut ack = [0];
         assert!(client.read_exact(&mut ack).is_err());
         assert!(notify.notified().now_or_never().is_none());
