@@ -4681,6 +4681,9 @@ impl Snack
                 // Focusing an old history window does not display new messages.
                 // Keep the divider, even when the visible tail clears the badge.
                 self.mark_active_read_if_visible();
+                // Coming back to the window always means typing.
+                if self.state == AppState::Connected && self.active.is_some() && self.find.is_none()
+                    && !self.join_panel_visible() { return focus_input(); }
             }
             Message::WindowCloseRequested(id) =>
             {
