@@ -30,3 +30,5 @@ target
 /icon/snack-1024.png
 .DS_Store
 /icon/snack-transparent-1024.png
+# Scratch files from profiling and debugging sessions.
+/.tmp
