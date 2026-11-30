@@ -31,6 +31,7 @@ pub mod conversion;
 pub mod gestures;
 
 mod error;
+mod perf;
 mod proxy;
 mod window;
 
@@ -192,6 +193,7 @@ where
             event_loop: &winit::event_loop::ActiveEventLoop,
             cause: winit::event::StartCause,
         ) {
+            perf::wakeup();
             self.process_event(
                 event_loop,
                 Event::EventLoopAwakened(winit::event::Event::NewEvents(cause)),
@@ -569,6 +571,7 @@ async fn run_instance<P>(
         let Some(event) = event else {
             break;
         };
+        let _busy = perf::busy();
 
         match event {
             Event::WindowCreated {
@@ -952,6 +955,7 @@ async fn run_instance<P>(
                         };
                         interact_span.finish();
 
+                        let draw_start = Instant::now();
                         let draw_span = debug::draw(id);
                         interface.draw(
                             &mut window.renderer,
@@ -962,6 +966,14 @@ async fn run_instance<P>(
                             cursor,
                         );
                         draw_span.finish();
+
+                        let animating = matches!(
+                            state,
+                            user_interface::State::Updated {
+                                redraw_request: window::RedrawRequest::NextFrame,
+                                ..
+                            }
+                        );
 
                         if let user_interface::State::Updated {
                             redraw_request,
@@ -985,6 +997,7 @@ async fn run_instance<P>(
 
                         let present_span = debug::present(id);
                         let present_start = Instant::now();
+                        let _ = compositor::timing::take_surface_acquired();
                         match current_compositor.present(
                             &mut window.renderer,
                             &mut window.surface,
@@ -995,6 +1008,18 @@ async fn run_instance<P>(
                             Ok(()) => {
                                 present_span.finish();
                                 frame_log::record(frame_start, present_start, physical_size.width, physical_size.height);
+                                perf::frame(
+                                    perf::Frame {
+                                        start: frame_start,
+                                        draw: draw_start,
+                                        present: present_start,
+                                        acquired: compositor::timing::take_surface_acquired(),
+                                        animating,
+                                        width: physical_size.width,
+                                        height: physical_size.height,
+                                    },
+                                    || window.raw.current_monitor()?.refresh_rate_millihertz(),
+                                );
                             }
                             Err(error) => match error {
                                 compositor::SurfaceError::OutOfMemory => {
@@ -1126,6 +1151,15 @@ async fn run_instance<P>(
                                 window.state.scale_factor(),
                                 window.state.modifiers(),
                             ) {
+                                if matches!(
+                                    event,
+                                    core::Event::Keyboard(core::keyboard::Event::KeyPressed { .. })
+                                        | core::Event::Mouse(core::mouse::Event::ButtonPressed(_) | core::mouse::Event::WheelScrolled { .. })
+                                        | core::Event::InputMethod(core::input_method::Event::Commit(_))
+                                        | core::Event::Touch(_)
+                                ) {
+                                    perf::input();
+                                }
                                 events.push((id, event));
                             }
                         }
@@ -1297,6 +1331,7 @@ fn build_user_interface<'a, P: Program>(
 where
     P::Theme: theme::Base,
 {
+    let perf = perf::start();
     let view_span = debug::view(id);
     let view = program.view(id);
     view_span.finish();
@@ -1304,6 +1339,7 @@ where
     let layout_span = debug::layout(id);
     let user_interface = UserInterface::build(view, size, cache, renderer);
     layout_span.finish();
+    perf::view(perf);
 
     user_interface
 }
@@ -1319,6 +1355,7 @@ where
     use futures::futures;
 
     let mut actions = Vec::new();
+    let perf = (perf::start(), messages.len());
 
     for message in messages.drain(..) {
         let task = runtime.enter(|| program.update(message));
@@ -1349,6 +1386,7 @@ where
     let recipes = subscription::into_recipes(subscription.map(Action::Output));
 
     runtime.track(recipes);
+    perf::update(perf.0, perf.1);
 
     actions
 }

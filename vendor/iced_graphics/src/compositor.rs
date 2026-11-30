@@ -225,3 +225,26 @@ impl Compositor for () {
 impl Default for () {
     type Compositor = ();
 }
+
+/// When the compositor last got a surface texture to draw into (Snack local
+/// change). A compositor calls [`surface_acquired`] right after the wait
+/// for a free drawable, so a caller timing `present` can tell that wait,
+/// which is display pacing, apart from rendering work.
+pub mod timing {
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    thread_local! {
+        static ACQUIRED: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+
+    /// Notes that a surface texture was just acquired.
+    pub fn surface_acquired() {
+        ACQUIRED.set(Some(Instant::now()));
+    }
+
+    /// Takes the time noted by the last [`surface_acquired`], if any.
+    pub fn take_surface_acquired() -> Option<Instant> {
+        ACQUIRED.take()
+    }
+}

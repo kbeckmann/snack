@@ -237,6 +237,7 @@ pub fn present(
 ) -> Result<(), compositor::SurfaceError> {
     match surface.get_current_texture() {
         Ok(frame) => {
+            compositor::timing::surface_acquired();
             let view = &frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
