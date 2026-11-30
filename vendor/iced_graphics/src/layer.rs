@@ -90,6 +90,17 @@ impl<T: Layer> Stack<T> {
 
         let bounds = bounds * self.transformation();
 
+        // Snack local change: a nested clip stays inside its parent's, so a
+        // translated child cannot draw outside the widget that clips it.
+        let parent = self.previous.last().copied().unwrap_or(0);
+        let bounds = if parent == 0 {
+            bounds
+        } else {
+            bounds
+                .intersection(&self.layers[parent].bounds())
+                .unwrap_or(Rectangle::new(bounds.position(), crate::core::Size::ZERO))
+        };
+
         if self.current == self.layers.len() {
             self.layers.push(T::with_bounds(bounds));
         } else {

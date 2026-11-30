@@ -24,6 +24,9 @@ struct Internal {
     bounds: Size,
     topmost_line_changed: Option<usize>,
     version: text::Version,
+    /// Snack local change: the caret's x to aim for while moving up and
+    /// down, kept across rows that are too short to reach it.
+    goal_x: Option<f32>,
 }
 
 impl Editor {
@@ -309,7 +312,57 @@ impl editor::Editor for Editor {
         self.with_internal_mut(|internal| {
             let editor = &mut internal.editor;
 
+            // Snack local change: typing leaves the caret at the end of a
+            // line with `Affinity::After`, which matches no glyph, so
+            // cosmic-text placed it on the first visual row and Up went to
+            // the start. At a line end the caret is always before its side.
+            let vertical = match action {
+                Action::Move(Motion::Up) | Action::Select(Motion::Up) => Some(false),
+                Action::Move(Motion::Down) | Action::Select(Motion::Down) => Some(true),
+                _ => None,
+            };
+            if vertical.is_none() { internal.goal_x = None; }
+
+            if let Action::Move(_) | Action::Select(_) = action {
+                let cursor = editor.cursor();
+                let at_end = buffer_from_editor(editor).lines.get(cursor.line)
+                    .is_some_and(|line| cursor.index > 0 && cursor.index == line.text().len());
+                if at_end && cursor.affinity == cosmic_text::Affinity::After {
+                    editor.set_cursor(cosmic_text::Cursor { affinity: cosmic_text::Affinity::Before, ..cursor });
+                }
+            }
+
             match action {
+                // Snack local change: Up and Down keep the caret's x on screen.
+                // cosmic-text keeps a glyph count instead, so the caret drifts
+                // sideways, and loses a caret at the end of a wrapped row.
+                Action::Move(_) | Action::Select(_) if vertical.is_some() => {
+                    let down = vertical == Some(true);
+                    let select = matches!(action, Action::Select(_));
+                    let bounds = editor.selection_bounds();
+                    if select {
+                        if bounds.is_none() {
+                            let cursor = editor.cursor();
+                            editor.set_selection(cosmic_text::Selection::Normal(cursor));
+                        }
+                    } else if let Some((start, end)) = bounds {
+                        // As on macOS: leave from the selection's edge.
+                        editor.set_selection(cosmic_text::Selection::None);
+                        editor.set_cursor(if down { end } else { start });
+                        internal.goal_x = None;
+                    }
+                    let cursor = editor.cursor();
+                    let buffer = buffer_mut_from_editor(editor);
+                    if let Some((target, x)) = vertical_motion(buffer, font_system.raw(), cursor, down, internal.goal_x) {
+                        internal.goal_x = Some(x);
+                        editor.set_cursor(target);
+                    }
+                    if select && let Some((start, end)) = editor.selection_bounds()
+                        && start.line == end.line && start.index == end.index
+                    {
+                        editor.set_selection(cosmic_text::Selection::None);
+                    }
+                }
                 // Motion events
                 Action::Move(motion) => {
                     if let Some((start, end)) = editor.selection_bounds() {
@@ -493,15 +546,23 @@ impl editor::Editor for Editor {
                     }
                 }
                 Action::Scroll { lines } => {
-                    editor.action(
-                        font_system.raw(),
-                        cosmic_text::Action::Scroll {
-                            pixels: lines as f32
-                                * buffer_from_editor(editor)
-                                    .metrics()
-                                    .line_height,
-                        },
-                    );
+                    // Snack local change: cosmic-text scrolls past the end,
+                    // until the last line is at the top. Stop when the last
+                    // line reaches the bottom, as native text views do.
+                    let buffer = buffer_mut_from_editor(editor);
+                    lay_out_all(buffer, font_system.raw());
+                    let heights = line_heights(buffer);
+                    let viewport = buffer.size().1.unwrap_or(f32::INFINITY);
+                    let max = (heights.iter().sum::<f32>() - viewport).max(0.0);
+                    let scroll = buffer.scroll();
+                    let now = heights.iter().take(scroll.line).sum::<f32>() + scroll.vertical;
+                    let mut target = (now + lines as f32 * buffer.metrics().line_height).clamp(0.0, max);
+                    let mut line = 0;
+                    while line + 1 < heights.len() && target >= heights[line] {
+                        target -= heights[line];
+                        line += 1;
+                    }
+                    buffer.set_scroll(cosmic_text::Scroll { line, vertical: target, ..scroll });
                 }
             }
         });
@@ -509,6 +570,7 @@ impl editor::Editor for Editor {
 
     fn move_to(&mut self, cursor: Cursor) {
         self.with_internal_mut(|internal| {
+            internal.goal_x = None;
             // TODO: Expose `Affinity`
             internal.editor.set_cursor(cosmic_text::Cursor {
                 line: cursor.position.line,
@@ -537,10 +599,14 @@ impl editor::Editor for Editor {
     fn min_bounds(&self) -> Size {
         let internal = self.internal();
 
-        let (bounds, _has_rtl) =
-            text::measure(buffer_from_editor(&internal.editor));
+        // Snack local change: measure every line, not only the runs from the
+        // scroll position down. Otherwise a shrink-sized editor gets smaller
+        // as it scrolls, which changes its scroll range, and so on.
+        let buffer = buffer_from_editor(&internal.editor);
+        let width = buffer.lines.iter().filter_map(|line| line.layout_opt())
+            .flatten().fold(0.0f32, |width, run| width.max(run.w));
 
-        bounds
+        Size::new(width, line_heights(buffer).iter().sum())
     }
 
     fn update(
@@ -628,6 +694,10 @@ impl editor::Editor for Editor {
             }
 
             internal.editor.shape_as_needed(font_system.raw(), false);
+
+            // Snack local change: lay out every line, not only the visible
+            // ones, so the height and scroll range count all rows.
+            lay_out_all(buffer_mut_from_editor(&mut internal.editor), font_system.raw());
         });
     }
 
@@ -741,6 +811,7 @@ impl Default for Internal {
             bounds: Size::ZERO,
             topmost_line_changed: None,
             version: text::Version::default(),
+            goal_x: None,
         }
     }
 }
@@ -825,6 +896,73 @@ fn highlight_line(
     })
 }
 
+/// The first and last byte of a visual row.
+fn row_span(row: &cosmic_text::LayoutLine) -> (usize, usize) {
+    (row.glyphs.first().map_or(0, |glyph| glyph.start), row.glyphs.last().map_or(0, |glyph| glyph.end))
+}
+
+/// The visual row and x of a caret, placed exactly as `selection` draws it
+/// (Snack local change).
+fn caret_row(layout: &[cosmic_text::LayoutLine], cursor: cosmic_text::Cursor) -> (usize, f32) {
+    for (i, row) in layout.iter().enumerate() {
+        let (start, end) = row_span(row);
+        if start > cursor.index && i > 0 {
+            return (i - 1, layout[i - 1].w);
+        }
+        let before_end = match cursor.affinity {
+            cosmic_text::Affinity::Before => cursor.index <= end,
+            cosmic_text::Affinity::After => cursor.index < end,
+        };
+        if before_end {
+            let x = row.glyphs.iter().take_while(|glyph| cursor.index > glyph.start).map(|glyph| glyph.w).sum();
+            return (i, x);
+        }
+    }
+    (layout.len().saturating_sub(1), layout.last().map_or(0.0, |row| row.w))
+}
+
+/// The caret one visual row up or down, nearest to `goal_x` (or the caret's
+/// own x), and the x aimed for. `None` on the first or last row.
+fn vertical_motion(buffer: &mut cosmic_text::Buffer, font_system: &mut cosmic_text::FontSystem,
+    cursor: cosmic_text::Cursor, down: bool, goal_x: Option<f32>) -> Option<(cosmic_text::Cursor, f32)> {
+    let layout = buffer.line_layout(font_system, cursor.line)?;
+    let (row, x) = caret_row(layout, cursor);
+    let goal = goal_x.unwrap_or(x);
+    let rows = layout.len();
+    let (line, row) = if down {
+        if row + 1 < rows { (cursor.line, row + 1) }
+        else if cursor.line + 1 < buffer.lines.len() { (cursor.line + 1, 0) }
+        else { return None; }
+    } else if row > 0 { (cursor.line, row - 1) }
+    else if cursor.line > 0 {
+        let rows = buffer.line_layout(font_system, cursor.line - 1)?.len();
+        (cursor.line - 1, rows.saturating_sub(1))
+    } else { return None; };
+
+    let _ = buffer.line_layout(font_system, line)?;
+    let text = buffer.lines[line].text();
+    let layout = buffer.lines[line].layout_opt()?;
+    let last_row = row + 1 == layout.len();
+    let target = &layout[row];
+    let (start, end) = row_span(target);
+    // A wrapped row ends with the space it wrapped at, or mid-word. The
+    // caret goes before that space, or stays on this row (Before).
+    let wraps_at_space = !last_row && target.glyphs.last().is_some_and(|glyph| {
+        text[glyph.start..glyph.end].chars().all(char::is_whitespace)
+    });
+    let row_end = if wraps_at_space { target.glyphs.last().map_or(end, |glyph| glyph.start) } else { end };
+    let mut index = row_end;
+    let mut left = 0.0;
+    for glyph in &target.glyphs {
+        if glyph.start >= row_end { break; }
+        if goal < left + glyph.w / 2.0 { index = glyph.start; break; }
+        left += glyph.w;
+    }
+    // A row's start belongs to it, not to the end of the row above.
+    let affinity = if index == start && row > 0 { cosmic_text::Affinity::After } else { cosmic_text::Affinity::Before };
+    Some((cosmic_text::Cursor::new_with_affinity(line, index, affinity), goal))
+}
+
 fn visual_lines_offset(line: usize, buffer: &cosmic_text::Buffer) -> i32 {
     let scroll = buffer.scroll();
 
@@ -857,6 +995,24 @@ fn to_motion(motion: Motion) -> cosmic_text::Motion {
     }
 }
 
+/// Lay out every line; cosmic-text does only the visible ones (Snack local
+/// change). Laid out lines are cached until they change.
+fn lay_out_all(buffer: &mut cosmic_text::Buffer, font_system: &mut cosmic_text::FontSystem) {
+    for line in 0..buffer.lines.len() {
+        let _ = buffer.line_layout(font_system, line);
+    }
+}
+
+/// The height of each line, wrapped lines included (Snack local change).
+/// A line not laid out yet counts as one row.
+fn line_heights(buffer: &cosmic_text::Buffer) -> Vec<f32> {
+    let row = buffer.metrics().line_height;
+    buffer.lines.iter().map(|line| match line.layout_opt() {
+        Some(layout) => layout.iter().map(|run| run.line_height_opt.unwrap_or(row)).sum(),
+        None => row,
+    }).collect()
+}
+
 fn buffer_from_editor<'a, 'b>(
     editor: &'a impl cosmic_text::Edit<'b>,
 ) -> &'a cosmic_text::Buffer
@@ -880,5 +1036,230 @@ where
         cosmic_text::BufferRef::Owned(buffer) => buffer,
         cosmic_text::BufferRef::Borrowed(buffer) => buffer,
         cosmic_text::BufferRef::Arc(_buffer) => unreachable!(),
+    }
+}
+
+/// Snack local tests: caret motion up and down across wrapped text.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::text::Editor as _;
+    use crate::core::text::editor::{Action, Cursor, Edit, Motion, Position, Selection};
+
+    const LINE: f32 = 20.0;
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; self.0
+        }
+        fn below(&mut self, n: usize) -> usize { (self.next() % n as u64) as usize }
+    }
+
+    fn random_text(rng: &mut Rng) -> String {
+        let words = ["a", "I", "W", "mm", "foo", "bar", "baz", "1.foo", "2.bar", "3.baz", "WWWWW", "iiiii",
+            "hello", "x", "supercalifragilistic", "https://example.com/a/very/long/path/without/spaces/at/all"];
+        let mut text = String::new();
+        for _ in 0..rng.below(60) + 1 {
+            match rng.below(12) {
+                0 => text.push('\n'),
+                1 => text.push_str("  "),
+                _ => { text.push_str(words[rng.below(words.len())]); text.push(' '); }
+            }
+        }
+        if rng.below(2) == 0 { let _ = text.pop(); }
+        text
+    }
+
+    fn editor(text: &str, width: f32) -> Editor {
+        let mut editor = Editor::with_text(text);
+        lay_out(&mut editor, width);
+        editor
+    }
+
+    fn lay_out(editor: &mut Editor, width: f32) {
+        editor.update(Size::new(width, 100_000.0), Font::DEFAULT, Pixels(14.0), LineHeight::Absolute(Pixels(LINE)),
+            Wrapping::WordOrGlyph, &mut highlighter::PlainText::new(&()));
+    }
+
+    fn caret(editor: &Editor) -> Point {
+        match editor.selection() { Selection::Caret(point) => point, Selection::Range(_) => panic!("unexpected selection") }
+    }
+
+    fn place(editor: &mut Editor, line: usize, column: usize) {
+        editor.move_to(Cursor { position: Position { line, column }, selection: None });
+    }
+
+    fn rows(editor: &Editor) -> usize {
+        editor.buffer().lines.iter().map(|line| line.layout_opt().map_or(1, Vec::len)).sum()
+    }
+
+    // Every valid caret position: (line, byte column).
+    fn positions(text: &str) -> Vec<(usize, usize)> {
+        text.split('\n').enumerate().flat_map(|(line, part)| {
+            part.char_indices().map(|(i, _)| i).chain([part.len()]).map(move |column| (line, column))
+        }).collect()
+    }
+
+    // The widest glyph, a bound on how far the caret may land from its goal.
+    const SLACK: f32 = 16.0;
+
+    #[test]
+    fn vertical_motion_moves_one_row_and_keeps_x() {
+        let mut rng = Rng(0x5eed_1234_abcd_0001);
+        for case in 0..150 {
+            let text = random_text(&mut rng);
+            let width = 40.0 + rng.below(360) as f32;
+            let mut editor = editor(&text, width);
+            let total = rows(&editor);
+            for (line, column) in positions(&text) {
+                for down in [true, false] {
+                    place(&mut editor, line, column);
+                    let from = caret(&editor);
+                    editor.perform(Action::Move(if down { Motion::Down } else { Motion::Up }));
+                    let to = caret(&editor);
+                    let row = (from.y / LINE).round() as i32;
+                    let ctx = format!("case {case} width {width} text {text:?} at {line}:{column} down={down} {from:?} -> {to:?}");
+                    let edge = if down { row as usize + 1 == total } else { row == 0 };
+                    if edge {
+                        assert_eq!(to, from, "edge row must not move: {ctx}");
+                        continue;
+                    }
+                    assert_eq!(to.y - from.y, if down { LINE } else { -LINE }, "one row: {ctx}");
+                    // Nearest position to x: never further than a glyph,
+                    // unless the row is shorter (then at its end, left of x).
+                    assert!((to.x - from.x).abs() <= SLACK || to.x < from.x, "keeps x: {ctx}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn down_then_up_returns_to_the_same_spot() {
+        let mut rng = Rng(0x5eed_1234_abcd_0002);
+        for case in 0..150 {
+            let text = random_text(&mut rng);
+            let width = 40.0 + rng.below(360) as f32;
+            let mut editor = editor(&text, width);
+            for (line, column) in positions(&text) {
+                for down in [true, false] {
+                    place(&mut editor, line, column);
+                    let from = caret(&editor);
+                    let (there, back) = if down { (Motion::Down, Motion::Up) } else { (Motion::Up, Motion::Down) };
+                    editor.perform(Action::Move(there));
+                    if caret(&editor) == from { continue; }
+                    editor.perform(Action::Move(back));
+                    let to = caret(&editor);
+                    let ctx = format!("case {case} width {width} text {text:?} at {line}:{column} down={down} {from:?} -> {to:?}");
+                    assert_eq!(to.y, from.y, "same row: {ctx}");
+                    // A caret after a wrapped row's trailing space comes back
+                    // before it; otherwise exactly where it was.
+                    assert!((to.x - from.x).abs() <= SLACK, "same x: {ctx}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_column_survives_short_rows() {
+        // Moving through a short line keeps aiming for the original x.
+        let mut editor = editor("hello world again\nhi\nhello world again", 1000.0);
+        place(&mut editor, 0, 11);
+        let start = caret(&editor);
+        editor.perform(Action::Move(Motion::Down));
+        assert_eq!(editor.cursor().position, Position { line: 1, column: 2 });
+        editor.perform(Action::Move(Motion::Down));
+        assert_eq!(editor.cursor().position, Position { line: 2, column: 11 });
+        assert_eq!(caret(&editor).x, start.x);
+    }
+
+    #[test]
+    fn walking_down_visits_every_row_once() {
+        let mut rng = Rng(0x5eed_1234_abcd_0003);
+        for case in 0..100 {
+            let text = random_text(&mut rng);
+            let width = 40.0 + rng.below(360) as f32;
+            let mut editor = editor(&text, width);
+            let total = rows(&editor);
+            for down in [true, false] {
+                if down { place(&mut editor, 0, 0) } else {
+                    let last = text.split('\n').count() - 1;
+                    place(&mut editor, last, text.split('\n').last().unwrap().len());
+                }
+                let mut seen = vec![(caret(&editor).y / LINE).round() as i32];
+                for _ in 0..total + 2 {
+                    editor.perform(Action::Move(if down { Motion::Down } else { Motion::Up }));
+                    let row = (caret(&editor).y / LINE).round() as i32;
+                    if row == *seen.last().unwrap() { break; }
+                    seen.push(row);
+                }
+                let expected: Vec<i32> = if down { (0..total as i32).collect() } else { (0..total as i32).rev().collect() };
+                assert_eq!(seen, expected, "case {case} width {width} text {text:?} down={down}");
+            }
+        }
+    }
+
+    #[test]
+    fn typing_then_up_moves_one_row() {
+        let mut rng = Rng(0x5eed_1234_abcd_0004);
+        for case in 0..60 {
+            let text = random_text(&mut rng).replace('\n', " ");
+            let width = 40.0 + rng.below(360) as f32;
+            let mut editor = editor("", width);
+            for c in text.chars() {
+                editor.perform(Action::Edit(Edit::Insert(c)));
+                lay_out(&mut editor, width);
+            }
+            let from = caret(&editor);
+            editor.perform(Action::Move(Motion::Up));
+            let to = caret(&editor);
+            let ctx = format!("case {case} width {width} text {text:?} {from:?} -> {to:?}");
+            if (from.y / LINE).round() == 0.0 { assert_eq!(to, from, "{ctx}"); continue; }
+            assert_eq!(to.y, from.y - LINE, "{ctx}");
+            assert!((to.x - from.x).abs() <= SLACK || to.x < from.x, "{ctx}");
+        }
+    }
+
+    #[test]
+    fn scrolling_stops_at_the_last_line_and_height_counts_every_row() {
+        let mut rng = Rng(0x5eed_1234_abcd_0005);
+        for case in 0..60 {
+            let text = random_text(&mut rng);
+            let width = 40.0 + rng.below(360) as f32;
+            let view = LINE * (1 + rng.below(6)) as f32;
+            let mut editor = Editor::with_text(&text);
+            editor.update(Size::new(width, view), Font::DEFAULT, Pixels(14.0), LineHeight::Absolute(Pixels(LINE)),
+                Wrapping::WordOrGlyph, &mut highlighter::PlainText::new(&()));
+            let full = editor.min_bounds().height;
+            let ctx = format!("case {case} width {width} view {view} text {text:?}");
+            let offset = |editor: &Editor| {
+                let buffer = editor.buffer();
+                let scroll = buffer.scroll();
+                buffer.lines.iter().take(scroll.line).map(|line| line.layout_opt().map_or(LINE, |l| l.len() as f32 * LINE)).sum::<f32>()
+                    + scroll.vertical
+            };
+            for _ in 0..100 { editor.perform(Action::Scroll { lines: 5 }); }
+            assert!((offset(&editor) - (full - view).max(0.0)).abs() < 0.5, "scrolled to the bottom only: {} vs {} scroll {:?} {ctx}", offset(&editor), full - view, editor.buffer().scroll());
+            // Scrolling never changes the measured height.
+            assert_eq!(editor.min_bounds().height, full, "{ctx}");
+            for _ in 0..100 { editor.perform(Action::Scroll { lines: -5 }); }
+            assert_eq!(offset(&editor), 0.0, "back at the top: {ctx}");
+        }
+    }
+
+    #[test]
+    fn shift_up_and_down_select_and_unselect() {
+        let mut editor = editor("one two three\nfour five six\nseven", 1000.0);
+        place(&mut editor, 1, 5);
+        editor.perform(Action::Select(Motion::Up));
+        assert_eq!(editor.copy().as_deref(), Some("two three\nfour "));
+        editor.perform(Action::Select(Motion::Down));
+        assert!(matches!(editor.selection(), Selection::Caret(_)), "back at the anchor: no selection");
+        editor.perform(Action::Select(Motion::Down));
+        assert_eq!(editor.copy().as_deref(), Some("five six\nseve"));
+        // Plain Up leaves from the selection's start.
+        editor.perform(Action::Move(Motion::Up));
+        assert_eq!(editor.cursor().position.line, 0);
+        assert!(matches!(editor.selection(), Selection::Caret(_)));
     }
 }
