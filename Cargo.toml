@@ -6,10 +6,11 @@ rust-version = "1.89"
 
 [dependencies]
 libxmpp = { version = "0.3.1", path = "vendor/libxmpp" }
-# Defaults minus the thread-pool executor (Snack runs on tokio) and Linux
-# theme detection (Snack uses a fixed theme).
+# Defaults minus the thread-pool executor (Snack runs on tokio), Linux
+# theme detection (Snack uses a fixed theme) and the tiny-skia software
+# renderer fallback (wgpu covers Metal, Vulkan, DX12 and GL).
 iced = { version = "0.14.0", default-features = false, features = [
-    "tokio", "advanced", "wgpu", "tiny-skia", "crisp", "web-colors", "x11", "wayland", "image",
+    "tokio", "advanced", "wgpu", "crisp", "web-colors", "x11", "wayland", "image",
 ] }
 # Inline image previews: probe and download over HTTPS, make thumbnails.
 reqwest = { version = "=0.12.28", default-features = false, features = ["native-tls"] }
@@ -43,7 +44,10 @@ windows-native-keyring-store = "1"
 zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
 
 [dev-dependencies]
+# Tests lay out and draw views headless on the software renderer. Dev
+# dependency features stay out of the application build.
 iced_tiny_skia = "0.14.0"
+iced = { version = "0.14.0", default-features = false, features = ["tiny-skia"] }
 
 # Optimize heavy UI dependencies while keeping Snack itself debuggable.
 [profile.dev.package."*"]
