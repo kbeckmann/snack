@@ -1169,7 +1169,7 @@ impl Snack
         let Some(lightbox) = self.lightbox.as_mut() else { return Task::none(); };
         match action {
             LightboxAction::Open(_) => {}
-            LightboxAction::From(bounds) => lightbox.from = bounds,
+            LightboxAction::From(bounds) => lightbox.set_from(bounds),
             LightboxAction::Resized(size) => {
                 if let Some(crate::media::Preview::Ready { width, height, .. }) = self.previews.get(&lightbox.url) {
                     lightbox.layout(size, *width, *height);

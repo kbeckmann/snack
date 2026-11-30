@@ -15,18 +15,27 @@ use crate::ui::style::palette;
 pub(crate) fn thumb_id(url: &str) -> Id { Id::from(format!("thumb:{url}")) }
 
 /// Finds where a thumbnail is on screen, for the opening animation.
-pub(crate) struct ThumbBounds { id: Id, translation: Vector, found: Option<Rectangle> }
+pub(crate) struct ThumbBounds { id: Id, translation: Vector, pending: Vector, found: Option<Rectangle> }
 
 impl ThumbBounds {
-    pub(crate) fn new(url: String) -> Self { Self { id: thumb_id(&url), translation: Vector::ZERO, found: None } }
+    pub(crate) fn new(url: String) -> Self {
+        Self { id: thumb_id(&url), translation: Vector::ZERO, pending: Vector::ZERO, found: None }
+    }
 }
 
 impl Operation<Message> for ThumbBounds {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Message>)) { operate(self); }
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Message>)) {
+        // A scrollable's offset applies to its own children only, not to
+        // the widgets after it.
+        let saved = self.translation;
+        self.translation += std::mem::replace(&mut self.pending, Vector::ZERO);
+        operate(self);
+        self.translation = saved;
+    }
 
     fn scrollable(&mut self, _id: Option<&Id>, _bounds: Rectangle, _content: Rectangle, translation: Vector, _state: &mut dyn Scrollable) {
         // Content inside a scrollable is laid out unscrolled.
-        self.translation += translation;
+        self.pending = translation;
     }
 
     fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
@@ -44,7 +53,7 @@ pub(crate) fn view<'a>(lightbox: &'a Lightbox, preview: Option<&'a Preview>, ani
         .style(move |_| container::Style { background: Some(Color { a: 0.88 * t, ..Color::BLACK }.into()), ..Default::default() });
 
     let mut layers = stack![backdrop].width(Fill).height(Fill);
-    if let (Some(Preview::Ready { path, thumb, .. }), Some(to)) = (preview, lightbox.rect()) {
+    if let (Some(Preview::Ready { path, thumb, .. }), Some(to)) = (preview, lightbox.rect().filter(|_| lightbox.located())) {
         // Grow out of the thumbnail, or a smaller centered box if unknown.
         let from = lightbox.from.unwrap_or(Rectangle {
             x: to.x + to.width * 0.1, y: to.y + to.height * 0.1, width: to.width * 0.8, height: to.height * 0.8,
@@ -112,4 +121,37 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Placed {
 
 impl<'a, Message: 'a> From<Placed> for Element<'a, Message> {
     fn from(placed: Placed) -> Self { Element::new(placed) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::advanced::widget::operation::scrollable::{ AbsoluteOffset, RelativeOffset };
+
+    struct Still;
+    impl Scrollable for Still {
+        fn snap_to(&mut self, _: RelativeOffset<Option<f32>>) {}
+        fn scroll_to(&mut self, _: AbsoluteOffset<Option<f32>>) {}
+        fn scroll_by(&mut self, _: AbsoluteOffset, _: Rectangle, _: Rectangle) {}
+    }
+
+    #[test]
+    fn thumb_bounds_use_only_the_enclosing_scroll_offsets() {
+        let url = "https://example.org/a.png";
+        let thumb = Rectangle::new(iced::Point::new(300., 900.), iced::Size::new(200., 150.));
+        let area = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800., 600.));
+        let mut op = ThumbBounds::new(url.into());
+        op.traverse(&mut |op| {
+            // A scrolled room list before the transcript.
+            op.scrollable(None, area, area, Vector::new(0., 250.), &mut Still);
+            op.traverse(&mut |op| op.container(None, area));
+            // The transcript, scrolled by 600, holds the thumbnail.
+            op.scrollable(None, area, area, Vector::new(0., 600.), &mut Still);
+            op.traverse(&mut |op| {
+                op.container(None, area);
+                op.container(Some(&thumb_id(url)), thumb);
+            });
+        });
+        assert_eq!(op.found, Some(thumb - Vector::new(0., 600.)));
+    }
 }
