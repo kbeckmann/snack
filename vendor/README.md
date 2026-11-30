@@ -22,7 +22,7 @@ matches `^0.14.0`. A `-patched` pre-release would not, and Cargo would use crate
 | `iced_winit/` | 0.14.1+patched | Our patches and backports | `7589888c8e951899cc688247a69933bb7a0511f0b4b2e122ac3fcd5dacb37f72` |
 | `iced_graphics/` | 0.14.0+patched | Our patches and backports | `234ca1c2cec4155055f68fa5fad1b5242c496ac8238d80a259bca382fb44a102` |
 | `iced_runtime/` | 0.14.0+patched | Backports | `d1889b819ce4c06674183242e336c8d49465665441396914dc07cc86f44fa8d4` |
-| `iced_wgpu/` | 0.14.0+patched | Backports | `ff144a999b0ca0f8a10257934500060240825c42e950ec0ebee9c8ae30561c13` |
+| `iced_wgpu/` | 0.14.0+patched | Our patches and backports | `ff144a999b0ca0f8a10257934500060240825c42e950ec0ebee9c8ae30561c13` |
 | `lilt/` | 0.8.1+patched | Small; iced animations | `f67562e5eff6b20553fa9be1c503356768420994e28f67e3eafe6f41910e57ad` |
 | `cryoglyph/` | 0.1.0 | Small; iced text atlas | `08bc795bdbccdbd461736fb163930a009da6597b226d6f6fce33e7a8eb6ec519` |
 | `window_clipboard/` | 0.5.1 | Small; clipboard | `d5654226305eaf2dde8853fb482861d28e5dcecbbd40cb88e8393d94bb80d733` |
@@ -69,12 +69,15 @@ iced_winit:
   `~/Library/Logs/snack-energy/frames-<pid>.log`.
 - `src/lib.rs`: `try_recv` instead of the deprecated `try_next`.
 - `src/perf.rs`, `src/lib.rs`: performance counters. `SNACK_PERF=1` logs one line per second (target
-  `snack::perf`, also `~/Library/Logs/snack-energy/perf-<pid>.log`): fps, frame time avg/min/p95/max,
-  slow frames, prep/draw/present split, app update and view time, event-loop busy share, wakeups,
-  process CPU and memory.
+  `snack::perf`, also `~/Library/Logs/snack-energy/perf-<pid>.log`): animation fps over the animation's
+  own duration and missed refreshes, per-frame work (prep/draw/submit) apart from the wait for vsync,
+  input-to-frame latency, app update and view time, main-thread work share, wakeups, CPU and memory.
+  Field meanings are in the file's header.
 
 iced_graphics:
 
+- `src/compositor.rs`: `compositor::timing`, where the compositor notes when it got a surface texture,
+  for the performance counters.
 - `src/layer.rs`: a nested clip is intersected with its parent. The transcript's rubber band drew outside its box.
 - `src/text/editor.rs`:
   - The composer's height counts every line, so it no longer shrinks while scrolling.
@@ -82,6 +85,11 @@ iced_graphics:
   - A caret at a line end after typing gets the right affinity, so Up no longer jumps to the start.
   - Up and Down move one visual row and keep the caret's x, like native text views. Randomized tests in the same file.
 - `src/image.rs`: photo rotation comes from `image`'s own EXIF support, replacing `kamadak-exif`.
+
+iced_wgpu:
+
+- `src/window/compositor.rs`: note when `present` got its surface texture (`compositor::timing`), so the
+  performance counters can tell the wait for vsync apart from rendering work.
 
 Small crates, to build without warnings:
 

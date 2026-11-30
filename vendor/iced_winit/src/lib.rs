@@ -967,6 +967,14 @@ async fn run_instance<P>(
                         );
                         draw_span.finish();
 
+                        let animating = matches!(
+                            state,
+                            user_interface::State::Updated {
+                                redraw_request: window::RedrawRequest::NextFrame,
+                                ..
+                            }
+                        );
+
                         if let user_interface::State::Updated {
                             redraw_request,
                             input_method,
@@ -989,6 +997,7 @@ async fn run_instance<P>(
 
                         let present_span = debug::present(id);
                         let present_start = Instant::now();
+                        let _ = compositor::timing::take_surface_acquired();
                         match current_compositor.present(
                             &mut window.renderer,
                             &mut window.surface,
@@ -999,7 +1008,18 @@ async fn run_instance<P>(
                             Ok(()) => {
                                 present_span.finish();
                                 frame_log::record(frame_start, present_start, physical_size.width, physical_size.height);
-                                perf::frame(frame_start, draw_start, present_start, physical_size.width, physical_size.height);
+                                perf::frame(
+                                    perf::Frame {
+                                        start: frame_start,
+                                        draw: draw_start,
+                                        present: present_start,
+                                        acquired: compositor::timing::take_surface_acquired(),
+                                        animating,
+                                        width: physical_size.width,
+                                        height: physical_size.height,
+                                    },
+                                    || window.raw.current_monitor()?.refresh_rate_millihertz(),
+                                );
                             }
                             Err(error) => match error {
                                 compositor::SurfaceError::OutOfMemory => {
@@ -1131,6 +1151,15 @@ async fn run_instance<P>(
                                 window.state.scale_factor(),
                                 window.state.modifiers(),
                             ) {
+                                if matches!(
+                                    event,
+                                    core::Event::Keyboard(core::keyboard::Event::KeyPressed { .. })
+                                        | core::Event::Mouse(core::mouse::Event::ButtonPressed(_) | core::mouse::Event::WheelScrolled { .. })
+                                        | core::Event::InputMethod(core::input_method::Event::Commit(_))
+                                        | core::Event::Touch(_)
+                                ) {
+                                    perf::input();
+                                }
                                 events.push((id, event));
                             }
                         }
