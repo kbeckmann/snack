@@ -68,6 +68,10 @@ iced_winit:
 - `src/lib.rs`: frame pacing log. `SNACK_FRAME_LOG=1` writes one line per frame to
   `~/Library/Logs/snack-energy/frames-<pid>.log`.
 - `src/lib.rs`: `try_recv` instead of the deprecated `try_next`.
+- `src/perf.rs`, `src/lib.rs`: performance counters. `SNACK_PERF=1` logs one line per second (target
+  `snack::perf`, also `~/Library/Logs/snack-energy/perf-<pid>.log`): fps, frame time avg/min/p95/max,
+  slow frames, prep/draw/present split, app update and view time, event-loop busy share, wakeups,
+  process CPU and memory.
 
 iced_graphics:
 

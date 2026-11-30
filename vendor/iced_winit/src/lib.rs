@@ -31,6 +31,7 @@ pub mod conversion;
 pub mod gestures;
 
 mod error;
+mod perf;
 mod proxy;
 mod window;
 
@@ -192,6 +193,7 @@ where
             event_loop: &winit::event_loop::ActiveEventLoop,
             cause: winit::event::StartCause,
         ) {
+            perf::wakeup();
             self.process_event(
                 event_loop,
                 Event::EventLoopAwakened(winit::event::Event::NewEvents(cause)),
@@ -569,6 +571,7 @@ async fn run_instance<P>(
         let Some(event) = event else {
             break;
         };
+        let _busy = perf::busy();
 
         match event {
             Event::WindowCreated {
@@ -952,6 +955,7 @@ async fn run_instance<P>(
                         };
                         interact_span.finish();
 
+                        let draw_start = Instant::now();
                         let draw_span = debug::draw(id);
                         interface.draw(
                             &mut window.renderer,
@@ -995,6 +999,7 @@ async fn run_instance<P>(
                             Ok(()) => {
                                 present_span.finish();
                                 frame_log::record(frame_start, present_start, physical_size.width, physical_size.height);
+                                perf::frame(frame_start, draw_start, present_start, physical_size.width, physical_size.height);
                             }
                             Err(error) => match error {
                                 compositor::SurfaceError::OutOfMemory => {
@@ -1297,6 +1302,7 @@ fn build_user_interface<'a, P: Program>(
 where
     P::Theme: theme::Base,
 {
+    let perf = perf::start();
     let view_span = debug::view(id);
     let view = program.view(id);
     view_span.finish();
@@ -1304,6 +1310,7 @@ where
     let layout_span = debug::layout(id);
     let user_interface = UserInterface::build(view, size, cache, renderer);
     layout_span.finish();
+    perf::view(perf);
 
     user_interface
 }
@@ -1319,6 +1326,7 @@ where
     use futures::futures;
 
     let mut actions = Vec::new();
+    let perf = (perf::start(), messages.len());
 
     for message in messages.drain(..) {
         let task = runtime.enter(|| program.update(message));
@@ -1349,6 +1357,7 @@ where
     let recipes = subscription::into_recipes(subscription.map(Action::Output));
 
     runtime.track(recipes);
+    perf::update(perf.0, perf.1);
 
     actions
 }
