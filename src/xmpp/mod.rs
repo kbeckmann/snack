@@ -835,9 +835,13 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
         // tokio runtime for TCP, TLS, and spawned tasks.
         let (bridge_tx, bridge_rx) = tokio::sync::mpsc::channel::<XmppEvent>(100);
 
-        std::thread::spawn(move ||
+        std::thread::Builder::new().name("snack-xmpp".into()).spawn(move ||
         {
-            let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
+            // One connection's I/O does not need a worker per CPU core: a
+            // multi-thread runtime here added ~12 idle threads whose parking and
+            // work-stealing wake each other on every network event.
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()
+                .expect("Failed to create tokio runtime");
 
             rt.block_on(async
             {
@@ -937,7 +941,7 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
                     }
                 }
             });
-        });
+        }).expect("Failed to spawn XMPP worker thread");
 
         relay_worker_events(bridge_rx, &mut output).await;
     })
