@@ -798,6 +798,31 @@ async fn run_instance<P>(
                             continue;
                         }
 
+                        // A covered window's frames are never shown, so its
+                        // drawables are never released and the next one can
+                        // block the main thread for a second (Snack local
+                        // change). Draw again once it is visible.
+                        if window.occluded {
+                            continue;
+                        }
+
+                        // Losing focus (Cmd-Tab) may mean the window is
+                        // being covered, but macOS reports that some 10-30
+                        // ms later. A frame drawn in between can stall the
+                        // same way, so hold it until the occlusion is known
+                        // (Snack local change).
+                        if let Some(until) = window.hold_until {
+                            if Instant::now() < until {
+                                log::debug!(target: "snack::activation", "frame held after focus loss");
+                                window.redraw_at = Some(
+                                    window.redraw_at.map_or(until, |at| at.max(until)),
+                                );
+                                continue;
+                            }
+
+                            window.hold_until = None;
+                        }
+
                         let frame_start = Instant::now();
 
                         // Window was resized between redraws
@@ -1112,6 +1137,19 @@ async fn run_instance<P>(
                         match window_event {
                             winit::event::WindowEvent::Resized(_) => {
                                 window.raw.request_redraw();
+                            }
+                            winit::event::WindowEvent::Focused(focused) => {
+                                window.hold_until = (!focused).then(|| {
+                                    Instant::now() + Duration::from_millis(150)
+                                });
+                            }
+                            winit::event::WindowEvent::Occluded(occluded) => {
+                                window.occluded = occluded;
+                                window.hold_until = None;
+
+                                if !occluded {
+                                    window.raw.request_redraw();
+                                }
                             }
                             winit::event::WindowEvent::ThemeChanged(theme) => {
                                 let mode = conversion::theme_mode(theme);

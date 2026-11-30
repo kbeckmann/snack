@@ -81,6 +81,8 @@ where
                 renderer,
                 mouse_interaction: mouse::Interaction::None,
                 redraw_at: None,
+                occluded: false,
+                hold_until: None,
                 preedit: None,
                 ime_state: None,
             },
@@ -173,6 +175,11 @@ where
     pub surface_error_at: Option<Instant>,
     pub renderer: P::Renderer,
     pub redraw_at: Option<Instant>,
+    /// Fully covered or hidden; nothing is drawn until it is visible again.
+    pub occluded: bool,
+    /// After losing focus, no drawing until this time or until macOS says
+    /// whether the window is covered.
+    pub hold_until: Option<Instant>,
     preedit: Option<Preedit<P::Renderer>>,
     ime_state: Option<(Rectangle, input_method::Purpose)>,
 }
