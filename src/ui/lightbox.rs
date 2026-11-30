@@ -11,15 +11,17 @@ use crate::media::Preview;
 use crate::message::{ LightboxAction, Message };
 use crate::ui::style::palette;
 
-/// The id of a thumbnail's container, so its bounds can be found.
-pub(crate) fn thumb_id(url: &str) -> Id { Id::from(format!("thumb:{url}")) }
+/// The id of a thumbnail's container, so its bounds can be found. The
+/// same image can be posted many times, so it names the message and the
+/// thumbnail's place in it, not just the URL.
+pub(crate) fn thumb_id(message: i64, index: usize, url: &str) -> Id { Id::from(format!("thumb:{message}:{index}:{url}")) }
 
 /// Finds where a thumbnail is on screen, for the opening animation.
 pub(crate) struct ThumbBounds { id: Id, translation: Vector, pending: Vector, found: Option<Rectangle> }
 
 impl ThumbBounds {
-    pub(crate) fn new(url: String) -> Self {
-        Self { id: thumb_id(&url), translation: Vector::ZERO, pending: Vector::ZERO, found: None }
+    pub(crate) fn new(id: Id) -> Self {
+        Self { id, translation: Vector::ZERO, pending: Vector::ZERO, found: None }
     }
 }
 
@@ -140,7 +142,7 @@ mod tests {
         let url = "https://example.org/a.png";
         let thumb = Rectangle::new(iced::Point::new(300., 900.), iced::Size::new(200., 150.));
         let area = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800., 600.));
-        let mut op = ThumbBounds::new(url.into());
+        let mut op = ThumbBounds::new(thumb_id(7, 0, url));
         op.traverse(&mut |op| {
             // A scrolled room list before the transcript.
             op.scrollable(None, area, area, Vector::new(0., 250.), &mut Still);
@@ -149,7 +151,9 @@ mod tests {
             op.scrollable(None, area, area, Vector::new(0., 600.), &mut Still);
             op.traverse(&mut |op| {
                 op.container(None, area);
-                op.container(Some(&thumb_id(url)), thumb);
+                // The same image posted earlier must not be matched.
+                op.container(Some(&thumb_id(3, 0, url)), area);
+                op.container(Some(&thumb_id(7, 0, url)), thumb);
             });
         });
         assert_eq!(op.found, Some(thumb - Vector::new(0., 600.)));

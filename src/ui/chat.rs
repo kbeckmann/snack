@@ -394,14 +394,15 @@ fn render_messages_at_width<'a>(
                 let images = thumbnails(body, previews);
                 let body_label: Element<'a, Message> = if images.is_empty() { body_label } else {
                     let mut body_column = column![body_label].spacing(4).width(Fill);
-                    for (url, thumb, w, h) in images {
+                    for (index, (url, thumb, w, h)) in images.into_iter().enumerate() {
                         let handle = animations.get(url).map(|animation| animation.current())
                             .unwrap_or_else(|| iced::widget::image::Handle::from_path(thumb));
                         let picture = iced::widget::image(handle)
                             .width(w).height(h).content_fit(iced::ContentFit::Cover).border_radius(6.0);
-                        let framed = container(picture).id(super::lightbox::thumb_id(url)).style(style::thumbnail);
+                        let thumb_id = super::lightbox::thumb_id(*id, index, url);
+                        let framed = container(picture).id(thumb_id.clone()).style(style::thumbnail);
                         body_column = body_column.push(iced::widget::mouse_area(framed)
-                            .on_press(Message::Lightbox(crate::message::LightboxAction::Open(url.to_string())))
+                            .on_press(Message::Lightbox(crate::message::LightboxAction::Open { url: url.to_string(), thumb: thumb_id }))
                             .interaction(iced::mouse::Interaction::Pointer));
                     }
                     body_column.into()

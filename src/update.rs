@@ -1162,14 +1162,14 @@ impl Snack
     fn lightbox(&mut self, action: crate::message::LightboxAction) -> Task<Message>
     {
         use crate::message::LightboxAction;
-        if let LightboxAction::Open(url) = action {
-            self.lightbox = Some(crate::lightbox::Lightbox::new(url.clone()));
+        if let LightboxAction::Open { url, thumb } = action {
+            self.lightbox = Some(crate::lightbox::Lightbox::new(url));
             // Find the clicked thumbnail on screen to grow the image out of it.
-            return iced::advanced::widget::operate(crate::ui::lightbox::ThumbBounds::new(url));
+            return iced::advanced::widget::operate(crate::ui::lightbox::ThumbBounds::new(thumb));
         }
         let Some(lightbox) = self.lightbox.as_mut() else { return Task::none(); };
         match action {
-            LightboxAction::Open(_) => {}
+            LightboxAction::Open { .. } => {}
             LightboxAction::From(bounds) => lightbox.set_from(bounds),
             LightboxAction::Resized(size) => {
                 if let Some(crate::media::Preview::Ready { width, height, .. }) = self.previews.get(&lightbox.url) {

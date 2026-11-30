@@ -93,7 +93,8 @@ pub enum JoinFormAction { Input(String), Save(bool), Submit, Cancel }
 
 #[derive(Debug, Clone)]
 pub enum LightboxAction {
-    Open(String),
+    /// An image link's URL and the id of the thumbnail that was clicked.
+    Open { url: String, thumb: iced::widget::Id },
     /// Where the clicked thumbnail is on screen, for the opening animation.
     From(Option<iced::Rectangle>),
     Resized(iced::Size),
