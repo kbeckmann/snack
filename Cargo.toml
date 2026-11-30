@@ -11,7 +11,7 @@ libxmpp = { version = "0.3.1", path = "vendor/libxmpp" }
 # renderer fallback (wgpu covers Metal, Vulkan, DX12 and GL). Images
 # decode only the formats enabled on `image` below, not image's defaults.
 iced = { version = "0.14.0", default-features = false, features = [
-    "tokio", "advanced", "wgpu", "crisp", "web-colors", "x11", "wayland", "image-without-codecs",
+    "tokio", "advanced", "wgpu-bare", "crisp", "web-colors", "x11", "wayland", "image-without-codecs",
 ] }
 # Image previews are fetched by src/http.rs over the same rustls stack the
 # XMPP connection uses (vendor/libxmpp), then thumbnailed.
@@ -33,6 +33,24 @@ basic-toml = { version = "0.1.10", path = "vendor/basic-toml" }
 unicode-normalization = "0.1.26"
 unicode-properties = { version = "0.1.4", default-features = false, features = ["general-category"] }
 rusqlite = { version = "0.42", features = ["bundled"] }
+
+# iced's "wgpu-bare" leaves the GPU backends to the app: one native backend
+# per platform instead of wgpu's defaults (Metal, Vulkan, DX12, OpenGL and
+# WebGPU everywhere). Linux keeps OpenGL for machines without Vulkan.
+[target.'cfg(target_os = "macos")'.dependencies.wgpu]
+version = "27.0.1"
+default-features = false
+features = ["std", "wgsl", "metal"]
+
+[target.'cfg(windows)'.dependencies.wgpu]
+version = "27.0.1"
+default-features = false
+features = ["std", "wgsl", "dx12"]
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies.wgpu]
+version = "27.0.1"
+default-features = false
+features = ["std", "wgsl", "vulkan", "gles"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"
