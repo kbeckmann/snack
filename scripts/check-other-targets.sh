@@ -26,8 +26,10 @@ out=""; objs=""
 for a in "$@"; do
   case "$a" in /OUT:*|-OUT:*|-out:*|/out:*) out="${a#?[Oo][Uu][Tt]:}";; *.o|*.obj) objs="$objs $a";; esac
 done
-[ -z "$out" ] && exec /usr/bin/ar "$@"
-rm -f "$out"; exec /usr/bin/ar rc "$out" $objs
+# No symbol index: the objects are not Mach-O, and nothing is linked.
+case "$1" in s) exit 0;; esac
+if [ -z "$out" ]; then op=$(printf %s "$1" | tr -d s)S; shift; exec /usr/bin/ar "$op" "$@"; fi
+rm -f "$out"; exec /usr/bin/ar rcS "$out" $objs
 AR
 chmod +x "$tools/cc" "$tools/ar"
 for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
