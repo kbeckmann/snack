@@ -3802,5 +3802,13 @@ name = "clipboard_x11"
 version = "0.4.3+patched"
 
 [[patch.unused]]
+name = "iced_runtime"
+version = "0.14.0+patched"
+
+[[patch.unused]]
+name = "iced_wgpu"
+version = "0.14.0+patched"
+
+[[patch.unused]]
 name = "lilt"
 version = "0.8.1+patched"
