@@ -42,7 +42,8 @@ pub struct Lightbox {
     pub url: String,
     /// The thumbnail's bounds when clicked; the image grows out of them.
     pub from: Option<Rectangle>,
-    opened: Instant,
+    /// When opening started: once the thumbnail was looked up.
+    opened: Option<Instant>,
     /// When closing started and how far open the box was then.
     closing: Option<(Instant, f32)>,
     /// Zoom relative to the fitted size. A pinch may briefly go past the
@@ -67,7 +68,7 @@ pub struct Lightbox {
 
 impl Lightbox {
     pub fn new(url: String) -> Self {
-        Self { url, from: None, opened: Instant::now(), closing: None, scale: 1., max_scale: 4., origin: Point::ORIGIN,
+        Self { url, from: None, opened: None, closing: None, scale: 1., max_scale: 4., origin: Point::ORIGIN,
             fit: None, window: Size::ZERO, press: None, settle: None, pointer: Point::ORIGIN, pan: None, absorb: false }
     }
 
@@ -97,14 +98,24 @@ impl Lightbox {
                 let t = started.elapsed().as_secs_f32() / CLOSE.as_secs_f32();
                 (from * (1. - ease_out_cubic(t)), t >= 1.)
             }
-            None => (ease_out_cubic(self.opened.elapsed().as_secs_f32() / OPEN.as_secs_f32()), false),
+            None => (self.opened.map_or(0., |opened| ease_out_cubic(opened.elapsed().as_secs_f32() / OPEN.as_secs_f32())), false),
         }
     }
 
     /// Whether frames are needed for an animation.
     pub fn animating(&self) -> bool {
-        self.closing.is_some() || self.opened.elapsed() < OPEN || self.settle.is_some()
+        self.closing.is_some() || self.opened.is_none_or(|opened| opened.elapsed() < OPEN) || self.settle.is_some()
     }
+
+    /// The thumbnail was looked up on screen: grow out of it from now on.
+    /// Until then nothing is drawn, so no frame shows another box.
+    pub fn set_from(&mut self, from: Option<Rectangle>) {
+        self.from = from;
+        if self.closing.is_none() { self.opened = Some(Instant::now()); }
+    }
+
+    /// Whether the thumbnail was looked up, so the image can be drawn.
+    pub fn located(&self) -> bool { self.opened.is_some() }
 
     pub fn close(&mut self) {
         if self.closing.is_none() { self.closing = Some((Instant::now(), self.progress().0)); }
@@ -263,6 +274,7 @@ mod tests {
 
     fn open() -> Lightbox {
         let mut lightbox = Lightbox::new("https://example.org/a.png".into());
+        lightbox.set_from(None);
         lightbox.layout(Size::new(1000., 700.), 800, 600);
         lightbox
     }
