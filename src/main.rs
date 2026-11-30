@@ -14,6 +14,7 @@ mod notifications;
 mod platform;
 mod message;
 mod room;
+mod sqlite;
 mod storage;
 mod text;
 mod subscription;

@@ -1,9 +1,11 @@
-// On macOS, compile the Secure Enclave password helper (macos/sealed_password.swift)
-// into a static library and link it with the Swift runtime. Other platforms
-// build nothing here.
+// Compile SQLite (vendor/sqlite) for the history database on every platform.
+// On macOS, also compile the Secure Enclave password helper
+// (macos/sealed_password.swift) into a static library and link it with the
+// Swift runtime.
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
+    sqlite();
     println!("cargo:rerun-if-changed=macos/sealed_password.swift");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") { return; }
 
@@ -44,6 +46,27 @@ fn main() {
     for framework in ["CryptoKit", "LocalAuthentication", "Security", "Foundation"] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
+}
+
+// SQLite with the options rusqlite's bundled build used, so the database
+// behaves as before (notably foreign keys on by default). Loadable extensions
+// are left out; Snack never loads any.
+fn sqlite() {
+    println!("cargo:rerun-if-changed=vendor/sqlite/sqlite3.c");
+    let mut build = cc::Build::new();
+    build.file("vendor/sqlite/sqlite3.c").warnings(false);
+    for (name, value) in [
+        ("SQLITE_CORE", None), ("SQLITE_DEFAULT_FOREIGN_KEYS", Some("1")), ("SQLITE_ENABLE_API_ARMOR", None),
+        ("SQLITE_ENABLE_COLUMN_METADATA", None), ("SQLITE_ENABLE_DBSTAT_VTAB", None), ("SQLITE_ENABLE_FTS3", None),
+        ("SQLITE_ENABLE_FTS3_PARENTHESIS", None), ("SQLITE_ENABLE_FTS5", None), ("SQLITE_ENABLE_JSON1", None),
+        ("SQLITE_ENABLE_RTREE", None), ("SQLITE_ENABLE_STAT4", None), ("SQLITE_SOUNDEX", None),
+        ("SQLITE_THREADSAFE", Some("1")), ("SQLITE_USE_URI", None), ("SQLITE_OMIT_LOAD_EXTENSION", None),
+        ("HAVE_USLEEP", Some("1")), ("HAVE_ISNAN", None),
+    ] {
+        build.define(name, value);
+    }
+    if env::var("CARGO_CFG_TARGET_FAMILY").as_deref() == Ok("unix") { build.define("HAVE_LOCALTIME_R", None); }
+    build.compile("sqlite3");
 }
 
 // The string array under `key` in swiftc's JSON target info.
