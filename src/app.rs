@@ -52,7 +52,7 @@ pub(crate) fn delay_then(delay: std::time::Duration, message: Message) -> Task<M
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PendingClose {
     pub window: iced::window::Id,
-    pub token: uuid::Uuid,
+    pub token: crate::uuid::Uuid,
     pub draining: bool,
     pub discard: bool,
 }
@@ -98,7 +98,7 @@ pub struct FindMatch
 #[derive(Debug, Clone)]
 pub struct FindState
 {
-    pub id: uuid::Uuid,
+    pub id: crate::uuid::Uuid,
     pub query: String,
     pub error: Option<String>,
     // false = search only the active conversation, true = all open conversations.
@@ -107,21 +107,21 @@ pub struct FindState
     pub matches: Vec<FindMatch>,
     pub index: usize,
     // Only the latest pending search scroll may report its layout result.
-    pub pending_scroll: Option<uuid::Uuid>,
+    pub pending_scroll: Option<crate::uuid::Uuid>,
     // Retained after completion so old geometry cannot affect a later jump.
-    pub scroll_id: uuid::Uuid,
+    pub scroll_id: crate::uuid::Uuid,
 }
 
 impl Default for FindState {
     fn default() -> Self {
-        Self { id: uuid::Uuid::new_v4(), query: String::new(), error: None,
-            all_scope: false, matches: Vec::new(), index: 0, pending_scroll: None, scroll_id: uuid::Uuid::new_v4() }
+        Self { id: crate::uuid::Uuid::new_v4(), query: String::new(), error: None,
+            all_scope: false, matches: Vec::new(), index: 0, pending_scroll: None, scroll_id: crate::uuid::Uuid::new_v4() }
     }
 }
 
 pub(crate) struct PendingHistoryWrite
 {
-    pub receipt: uuid::Uuid,
+    pub receipt: crate::uuid::Uuid,
     pub account: Option<String>,
     pub conversation: String,
     pub sender: String,
@@ -154,7 +154,7 @@ pub(crate) struct UnqueuedDmSend
 
 pub(crate) struct RejectedSend
 {
-    pub token: uuid::Uuid,
+    pub token: crate::uuid::Uuid,
     pub account: Option<String>,
     pub outbox_id: i64,
     pub conversation: String,
@@ -195,7 +195,7 @@ pub(crate) struct CatchupProgress {
     pub pages: u32,
     pub sync: crate::storage::history::ArchiveSync,
     pub resumed: bool,
-    pub continuation: Option<uuid::Uuid>,
+    pub continuation: Option<crate::uuid::Uuid>,
     // Retain fixed-size fingerprints rather than a sweep's worth of arbitrary
     // server strings. The batch limit bounds the number retained.
     cursors: std::collections::HashSet<[u8; 32]>,
@@ -218,7 +218,7 @@ pub struct Snack
     pub(crate) state: AppState,
     pub(crate) reconnecting: bool,
     pub(crate) jid_input: String,
-    pub(crate) login_form_id: uuid::Uuid,
+    pub(crate) login_form_id: crate::uuid::Uuid,
     pub(crate) password_input: String,
     // Login profile owns persisted history, drafts and credentials.
     pub(crate) connected_jid: Option<String>,
@@ -229,7 +229,7 @@ pub struct Snack
     pub(crate) saved_login_error: Option<String>,
     // Set while a saved password is being unlocked (Touch ID) off the GUI
     // thread; only the result carrying this token may restore the login.
-    pub(crate) saved_login_unlock: Option<uuid::Uuid>,
+    pub(crate) saved_login_unlock: Option<crate::uuid::Uuid>,
     pub(crate) config_notice: Option<String>,
     pub(crate) settings_save_error: Option<String>,
     pub(crate) pending_close: Option<PendingClose>,
@@ -238,7 +238,7 @@ pub struct Snack
     pub(crate) send_error: Option<String>,
     pub(crate) rejected_sends: Vec<RejectedSend>,
     // Retry positions follow stable notice identities within each account.
-    pub(crate) rejected_retry_cursors: std::collections::HashMap<Option<String>, uuid::Uuid>,
+    pub(crate) rejected_retry_cursors: std::collections::HashMap<Option<String>, crate::uuid::Uuid>,
     pub(crate) detached_retry_after: Option<String>,
     pub(crate) pending_message_errors: Vec<PendingMessageError>,
     pub(crate) rooms: Vec<room::Room>,
@@ -246,7 +246,7 @@ pub struct Snack
     pub(crate) active: Option<Selection>,
     pub(crate) message_input: text_editor::Content,
     // Stable across typing/sends; renewed when the conversation editor changes.
-    pub(crate) composer_id: uuid::Uuid,
+    pub(crate) composer_id: crate::uuid::Uuid,
     pub(crate) input_history: crate::edit_history::EditHistory,
     pub(crate) draft_histories: std::collections::HashMap<String, crate::edit_history::EditHistory>,
     pub(crate) body_drag: Option<(i64, text_editor::Cursor)>,
@@ -313,7 +313,7 @@ pub struct Snack
     // active conversation changes. `select_anchor` is the pivot for shift-click
     // range selection (the last message toggled on).
     pub(crate) selected_msgs: std::collections::HashSet<i64>,
-    pub(crate) selection_id: uuid::Uuid,
+    pub(crate) selection_id: crate::uuid::Uuid,
     pub(crate) select_anchor: Option<i64>,
     // Whether Shift is currently held, tracked from keyboard modifier events.
     // `mouse_area::on_press` carries no modifier info, so a Shift+click range
@@ -404,7 +404,7 @@ impl Snack
             state: AppState::Login,
             reconnecting: false,
             jid_input: String::new(),
-            login_form_id: uuid::Uuid::new_v4(),
+            login_form_id: crate::uuid::Uuid::new_v4(),
             password_input: String::new(),
             connected_jid: None,
             bound_jid: None,
@@ -425,7 +425,7 @@ impl Snack
             chats: Vec::new(),
             active: None,
             message_input: text_editor::Content::new(),
-            composer_id: uuid::Uuid::new_v4(),
+            composer_id: crate::uuid::Uuid::new_v4(),
             input_history: Default::default(),
             draft_histories: Default::default(),
             body_drag: None,
@@ -465,7 +465,7 @@ impl Snack
             find: None,
             pending_seq: -1,
             selected_msgs: std::collections::HashSet::new(),
-            selection_id: uuid::Uuid::new_v4(),
+            selection_id: crate::uuid::Uuid::new_v4(),
             select_anchor: None,
             shift_down: false,
             cmd_down: false,
@@ -493,7 +493,7 @@ impl Snack
             state: AppState::Login,
             reconnecting: false,
             jid_input: saved_config.jid.clone().unwrap_or_default(),
-            login_form_id: uuid::Uuid::new_v4(),
+            login_form_id: crate::uuid::Uuid::new_v4(),
             password_input: String::new(),
             connected_jid: None,
             bound_jid: None,
@@ -514,7 +514,7 @@ impl Snack
             chats: Vec::new(),
             active: None,
             message_input: text_editor::Content::new(),
-            composer_id: uuid::Uuid::new_v4(),
+            composer_id: crate::uuid::Uuid::new_v4(),
             input_history: Default::default(),
             draft_histories: Default::default(),
             body_drag: None,
@@ -554,7 +554,7 @@ impl Snack
             find: None,
             pending_seq: -1,
             selected_msgs: std::collections::HashSet::new(),
-            selection_id: uuid::Uuid::new_v4(),
+            selection_id: crate::uuid::Uuid::new_v4(),
             select_anchor: None,
             shift_down: false,
             cmd_down: false,

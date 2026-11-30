@@ -19,9 +19,9 @@ pub enum TranscriptAction {
     Quote(i64),
     Editor { id: i64, action: text_editor::Action },
     Drag { id: i64, point: iced::Point },
-    Copy(uuid::Uuid),
-    Clear(uuid::Uuid),
-    Scrolled { search: Option<uuid::Uuid>, viewport: iced::widget::scrollable::Viewport },
+    Copy(crate::uuid::Uuid),
+    Clear(crate::uuid::Uuid),
+    Scrolled { search: Option<crate::uuid::Uuid>, viewport: iced::widget::scrollable::Viewport },
 }
 
 #[derive(Debug, Clone)]
@@ -67,9 +67,9 @@ pub struct NavigationContext {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ShortcutContext {
-    pub view: uuid::Uuid,
-    pub search: Option<uuid::Uuid>,
-    pub selection: uuid::Uuid,
+    pub view: crate::uuid::Uuid,
+    pub search: Option<crate::uuid::Uuid>,
+    pub selection: crate::uuid::Uuid,
 }
 
 #[derive(Debug, Clone)]
@@ -77,10 +77,10 @@ pub enum ShortcutAction { Escape, Copy, Join, Find }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FocusContext {
-    pub login: uuid::Uuid,
-    pub view: uuid::Uuid,
+    pub login: crate::uuid::Uuid,
+    pub view: crate::uuid::Uuid,
     pub phase: crate::app::AppState,
-    pub search: Option<uuid::Uuid>,
+    pub search: Option<crate::uuid::Uuid>,
     pub join: bool,
     pub selected: bool,
 }
@@ -118,7 +118,7 @@ pub enum Message
     ScopedShortcut { context: ShortcutContext, action: ShortcutAction },
     FlushXmppCommands,
     RetryHistoryWrites,
-    ContinueArchiveSync { context: RoomRetryContext, token: uuid::Uuid },
+    ContinueArchiveSync { context: RoomRetryContext, token: crate::uuid::Uuid },
     ScopedFocus { context: FocusContext, backward: bool },
     TraverseFocus { backward: bool },
     TabPressed,
@@ -126,7 +126,7 @@ pub enum Message
     Navigate { context: NavigationContext, forward: bool },
     NextSelection,
     PrevSelection,
-    ScopedLogin { context: uuid::Uuid, phase: crate::app::AppState, action: LoginAction },
+    ScopedLogin { context: crate::uuid::Uuid, phase: crate::app::AppState, action: LoginAction },
     JidInputChanged(String),
     PasswordInputChanged(String),
     RememberMeToggled(bool),
@@ -147,8 +147,8 @@ pub enum Message
     ReopenChat(String),
     ToggleEarlierChats,
     StartChat(String),
-    OpenMemberChat { context: uuid::Uuid, nick: String, jid: String },
-    ScopedComposer { context: uuid::Uuid, action: ComposerAction },
+    OpenMemberChat { context: crate::uuid::Uuid, nick: String, jid: String },
+    ScopedComposer { context: crate::uuid::Uuid, action: ComposerAction },
     // Internal editing operations; composer widgets emit ScopedComposer and
     // the update handler validates its identity before dispatching these.
     InputAction(text_editor::Action),
@@ -157,8 +157,8 @@ pub enum Message
     UndoInput,
     RedoInput,
     CleanMessageInput,
-    CopyRejectedSend(uuid::Uuid),
-    DiscardRejectedSend(uuid::Uuid),
+    CopyRejectedSend(crate::uuid::Uuid),
+    DiscardRejectedSend(crate::uuid::Uuid),
     BodyDrag { id: i64, point: iced::Point },
     EndBodyDrag,
     SendMessage,
@@ -168,7 +168,7 @@ pub enum Message
     MarkSendPending { conversation: String, temp_id: i64 },
     ShowJoinPanel,
     HideJoinPanel,
-    ScopedJoinForm { context: uuid::Uuid, action: JoinFormAction },
+    ScopedJoinForm { context: crate::uuid::Uuid, action: JoinFormAction },
     JoinInputChanged(String),
     JoinRoom,
     RetryRoomJoin(String),
@@ -178,10 +178,10 @@ pub enum Message
     CloseChat,
     LeaveSelection,
     // Return keyboard focus to the composer, e.g. Tab from the transcript.
-    FocusComposer { context: uuid::Uuid },
+    FocusComposer { context: crate::uuid::Uuid },
     // Cmd/Ctrl-W: closes direct conversations only, never leaves a room.
-    CloseShortcut { context: uuid::Uuid },
-    CloseConversation { context: uuid::Uuid },
+    CloseShortcut { context: crate::uuid::Uuid },
+    CloseConversation { context: crate::uuid::Uuid },
     OpenUrl(String),
     // Message selection for copy-to-clipboard. `SelectMessage` toggles the chat
     // message with the given history row id (Shift+click, detected via the
@@ -189,7 +189,7 @@ pub enum Message
     // selected message(s) to the system clipboard and `ClearSelection` deselects
     // everything. `ModifiersUpdate` keeps the tracked Shift/primary-modifier state
     // in sync.
-    ScopedTranscript { context: uuid::Uuid, action: TranscriptAction },
+    ScopedTranscript { context: crate::uuid::Uuid, action: TranscriptAction },
     SelectMessage { id: i64 },
     // Append a quoted reply to the current draft and focus the composer.
     QuoteMessage { id: i64 },
@@ -207,28 +207,28 @@ pub enum Message
     ForgetAutoLogin,
     RetryCredentialRemoval,
     RetrySavedLogin,
-    SavedPasswordLoaded { token: uuid::Uuid, jid: String, result: UnlockedPassword },
+    SavedPasswordLoaded { token: crate::uuid::Uuid, jid: String, result: UnlockedPassword },
     RetryConfigLoad,
     RecoverConfiguration,
     ActivateWindow,
     WindowFocused,
     WindowUnfocused,
     WindowCloseRequested(iced::window::Id),
-    SaveNotice { prompt: Option<uuid::Uuid>, action: SaveNoticeAction },
+    SaveNotice { prompt: Option<crate::uuid::Uuid>, action: SaveNoticeAction },
     RetrySettingsSave,
     KeepWindowOpen,
     CloseWithoutSaving,
     // Message-list scroll position changed; drives infinite-scroll paging and
     // live-tail re-bounding.
     MessagesScrolled(iced::widget::scrollable::Viewport),
-    SearchViewport { token: uuid::Uuid, at_bottom: bool },
+    SearchViewport { token: crate::uuid::Uuid, at_bottom: bool },
     // A link's preview was checked (and downloaded if it is an image).
     PreviewReady { url: String, preview: crate::media::Preview },
     Lightbox(LightboxAction),
     // Redraw to show the next frame of animated GIFs.
     AnimationTick,
     // Find bar.
-    ScopedFind { context: uuid::Uuid, action: FindAction },
+    ScopedFind { context: crate::uuid::Uuid, action: FindAction },
     ToggleFind,
     CloseFind,
     FindInputChanged(String),

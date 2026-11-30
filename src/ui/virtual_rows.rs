@@ -39,7 +39,7 @@ impl HeightCache {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Viewport {
     /// The transcript this belongs to (the conversation's composer id).
-    pub context: uuid::Uuid,
+    pub context: crate::uuid::Uuid,
     /// Distance from the end of the content to the bottom of the viewport.
     pub offset_from_bottom: f32,
     pub height: f32,

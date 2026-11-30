@@ -543,7 +543,7 @@ impl History
             .query_map([], |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         for id in missing {
             conn.execute("UPDATE outbox SET origin_id = ?1 WHERE id = ?2 AND (origin_id IS NULL OR origin_id = '')",
-                params![uuid::Uuid::new_v4().to_string(), id])?;
+                params![crate::uuid::Uuid::new_v4().to_string(), id])?;
         }
         let missing_context = conn.prepare("SELECT q.id FROM outbox q LEFT JOIN outgoing_messages o ON o.origin_id = q.origin_id WHERE o.origin_id IS NULL")?
             .query_map([], |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -564,7 +564,7 @@ impl History
 
     fn enqueue_message(conn: &Connection, conversation: &str, is_room: bool, body: &str, history_sender: Option<&str>) -> rusqlite::Result<OutboxItem>
     {
-        let origin_id = uuid::Uuid::new_v4().to_string();
+        let origin_id = crate::uuid::Uuid::new_v4().to_string();
         conn.execute("INSERT INTO outbox (conversation, is_room, body, created_ts, origin_id, attempted) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
             params![conversation, is_room as i64, body, Utc::now().timestamp_millis(), origin_id])?;
         let id = conn.last_insert_rowid();
@@ -753,7 +753,7 @@ impl History
 
     // A local receipt distinguishes separate arrivals even when their text and
     // millisecond timestamp match. Reuse it only when retrying this arrival.
-    pub fn store_received(&self, receipt: uuid::Uuid, conversation: &str, sender: &str, body: &str,
+    pub fn store_received(&self, receipt: crate::uuid::Uuid, conversation: &str, sender: &str, body: &str,
         received: DateTime<Utc>, delayed: bool, stanza_id: Option<&str>, allow_outgoing_fuzzy: bool)
         -> rusqlite::Result<(StoredMessage, bool)>
     {
@@ -1266,12 +1266,12 @@ mod tests
     #[test]
     fn local_receipts_are_distinct_atomic_and_survive_reopening()
     {
-        let directory = std::env::temp_dir().join(format!("snack-receipts-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-receipts-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("history.sqlite");
         let h = History::open(&path).unwrap();
-        let a = uuid::Uuid::new_v4();
-        let b = uuid::Uuid::new_v4();
-        let c = uuid::Uuid::new_v4();
+        let a = crate::uuid::Uuid::new_v4();
+        let b = crate::uuid::Uuid::new_v4();
+        let c = crate::uuid::Uuid::new_v4();
         let one = h.store_received(a, "alice", "alice", "same", at(0), false, None, false).unwrap();
         let two = h.store_received(b, "alice", "alice", "same", at(0), false, None, false).unwrap();
         assert!(one.1 && two.1);
@@ -1340,8 +1340,8 @@ mod tests
     {
         let h = History::open_in_memory();
         let (outgoing, original) = h.enqueue_direct_message("alice", "me", "same").unwrap();
-        let a = uuid::Uuid::new_v4();
-        let b = uuid::Uuid::new_v4();
+        let a = crate::uuid::Uuid::new_v4();
+        let b = crate::uuid::Uuid::new_v4();
         let first = h.store_received(a, "alice", "me", "same", original.received, false, Some("server"), false).unwrap();
         let second = h.store_received(b, "alice", "me", "same", original.received, false, Some("server"), false).unwrap();
         assert_eq!(first.0.id, second.0.id);
@@ -1369,8 +1369,8 @@ mod tests
             let h = History::open_in_memory();
             h.conn.execute_batch(&format!("DROP INDEX idx_msg_content; CREATE UNIQUE INDEX idx_msg_content ON messages(conversation, sender, body, ts) WHERE {predicate};")).unwrap();
             History::apply_schema(&h.conn).unwrap();
-            let one = h.store_received(uuid::Uuid::new_v4(), "r", "u", "same", at(0), false, None, false).unwrap();
-            let two = h.store_received(uuid::Uuid::new_v4(), "r", "u", "same", at(0), false, None, false).unwrap();
+            let one = h.store_received(crate::uuid::Uuid::new_v4(), "r", "u", "same", at(0), false, None, false).unwrap();
+            let two = h.store_received(crate::uuid::Uuid::new_v4(), "r", "u", "same", at(0), false, None, false).unwrap();
             assert_ne!(one.0.id, two.0.id);
             assert!(h.insert("r", "u", "history", at(1), true, None).unwrap().is_some());
             assert!(h.insert("r", "u", "history", at(1), true, None).unwrap().is_none());
@@ -1390,13 +1390,13 @@ mod tests
     #[test]
     fn received_messages_skip_the_full_sync_but_leave_the_connection_durable()
     {
-        let directory = std::env::temp_dir().join(format!("snack-relaxed-history-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-relaxed-history-{}", crate::uuid::Uuid::new_v4()));
         let history = History::open(&directory.join("history.sqlite")).unwrap();
         let synchronous = |history: &History| history.conn.query_row("PRAGMA synchronous", [], |row| row.get::<_, i64>(0)).unwrap();
-        history.store_received(uuid::Uuid::new_v4(), "room@example", "room@example/alice", "hi", Utc::now(), false, Some("s1"), false).unwrap();
+        history.store_received(crate::uuid::Uuid::new_v4(), "room@example", "room@example/alice", "hi", Utc::now(), false, Some("s1"), false).unwrap();
         assert_eq!(synchronous(&history), 2, "outbox writes after a received message must still sync");
         // A failed store restores the durable policy too.
-        let receipt = uuid::Uuid::new_v4();
+        let receipt = crate::uuid::Uuid::new_v4();
         history.store_received(receipt, "room@example", "room@example/alice", "a", Utc::now(), false, None, false).unwrap();
         assert!(history.store_received(receipt, "other@example", "other@example/bob", "b", Utc::now(), false, None, false).is_err());
         assert_eq!(synchronous(&history), 2);
@@ -1407,7 +1407,7 @@ mod tests
     #[test]
     fn file_backed_history_requests_durable_commits_on_every_open()
     {
-        let directory = std::env::temp_dir().join(format!("snack-durable-history-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-durable-history-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("history.sqlite");
         let check = |history: &History| {
             assert_eq!(history.conn.query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0)).unwrap(), "wal");
@@ -1437,7 +1437,7 @@ mod tests
     fn history_files_are_private_on_creation_and_existing_sidecars_are_repaired()
     {
         use std::os::unix::fs::PermissionsExt;
-        let directory = std::env::temp_dir().join(format!("snack-private-history-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-private-history-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("history.sqlite");
         let first = History::open(&path).unwrap();
         first.insert("alice", "alice", "private content", at(1), false, None).unwrap();
@@ -1461,7 +1461,7 @@ mod tests
     fn history_refuses_symlinked_database_and_sidecars_without_changing_the_target()
     {
         use std::os::unix::fs::{symlink, PermissionsExt};
-        let directory = std::env::temp_dir().join(format!("snack-history-link-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-history-link-{}", crate::uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).unwrap();
         let target = directory.join("unrelated");
         std::fs::write(&target, b"leave this file alone").unwrap();
@@ -1480,7 +1480,7 @@ mod tests
     #[test]
     fn direct_message_delivery_survives_reopen_and_late_errors()
     {
-        let directory = std::env::temp_dir().join(format!("snack-dm-delivery-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-dm-delivery-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("history.sqlite");
         let h = History::open(&path).unwrap();
         let (outgoing, message) = h.enqueue_direct_message("alice", "me", "queued").unwrap();
@@ -1526,7 +1526,7 @@ mod tests
     #[test]
     fn acknowledged_dm_recovers_history_after_restart_before_retiring_its_queue()
     {
-        let directory = std::env::temp_dir().join(format!("snack-dm-recovery-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-dm-recovery-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("history.sqlite");
         let h = History::open(&path).unwrap();
         h.disable_reads();
@@ -1568,11 +1568,11 @@ mod tests
     #[test]
     fn unqueued_attempts_keep_exact_delivery_identity_after_reopen()
     {
-        let directory = std::env::temp_dir().join(format!("snack-unqueued-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-unqueued-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("history.sqlite");
         let h = History::open(&path).unwrap();
-        let first = uuid::Uuid::new_v4().to_string();
-        let second = uuid::Uuid::new_v4().to_string();
+        let first = crate::uuid::Uuid::new_v4().to_string();
+        let second = crate::uuid::Uuid::new_v4().to_string();
         let one = h.store_unqueued_direct(&first, "alice", "me", "same", at(0), UnqueuedDelivery::Unconfirmed).unwrap();
         let two = h.store_unqueued_direct(&second, "alice", "me", "same", at(0), UnqueuedDelivery::Unconfirmed).unwrap();
         assert_ne!(one.id, two.id);
@@ -1625,7 +1625,7 @@ mod tests
                 let (outgoing, stored) = h.enqueue_direct_message("alice", "me", "same").unwrap();
                 (outgoing.origin_id, stored)
             } else {
-                let origin = uuid::Uuid::new_v4().to_string();
+                let origin = crate::uuid::Uuid::new_v4().to_string();
                 let stored = h.store_unqueued_direct(&origin, "alice", "me", "same", at(100_000), UnqueuedDelivery::Unconfirmed).unwrap();
                 (origin, stored)
             };
@@ -1665,7 +1665,7 @@ mod tests
     #[test]
     fn reconciled_server_aliases_survive_database_reopen()
     {
-        let directory = std::env::temp_dir().join(format!("snack-archive-alias-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-archive-alias-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("history.sqlite");
         let h = History::open(&path).unwrap();
         let (outgoing, local) = h.enqueue_direct_message("alice", "me", "one logical message").unwrap();
@@ -1686,7 +1686,7 @@ mod tests
     #[test]
     fn verified_room_echoes_keep_one_history_identity_and_all_aliases_after_reopen()
     {
-        let directory = std::env::temp_dir().join(format!("snack-room-origin-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-room-origin-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("history.sqlite");
         let h = History::open(&path).unwrap();
         let outgoing = h.enqueue_outbox_message("room", true, "same").unwrap();
@@ -1825,7 +1825,7 @@ mod tests
         let h = History { conn };
         let first = h.load_outbox().unwrap();
         assert_ne!(first[0].origin_id, first[1].origin_id);
-        for row in &first { assert_eq!(uuid::Uuid::parse_str(&row.origin_id).unwrap().get_version_num(), 4); }
+        for row in &first { assert_eq!(crate::uuid::Uuid::parse_str(&row.origin_id).unwrap().get_version_num(), 4); }
         History::apply_schema(&h.conn).unwrap();
         // A concurrently running older version can still insert an old row.
         h.conn.execute("INSERT INTO outbox (conversation, is_room, body, created_ts) VALUES ('alice@example', 0, 'older writer', 3)", []).unwrap();
@@ -1833,7 +1833,7 @@ mod tests
         assert_eq!(next.len(), 3);
         assert_eq!(first[0].origin_id, next[0].origin_id);
         assert_eq!(first[1].origin_id, next[1].origin_id);
-        assert_eq!(uuid::Uuid::parse_str(&next[2].origin_id).unwrap().get_version_num(), 4);
+        assert_eq!(crate::uuid::Uuid::parse_str(&next[2].origin_id).unwrap().get_version_num(), 4);
         h.disable_writes();
         assert_eq!(h.load_outbox().unwrap()[2].origin_id, next[2].origin_id);
     }
@@ -1841,7 +1841,7 @@ mod tests
     #[test]
     fn queued_origin_ids_survive_reopening_the_database()
     {
-        let dir = std::env::temp_dir().join(format!("snack-origin-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("snack-origin-{}", crate::uuid::Uuid::new_v4()));
         let path = dir.join("history.sqlite");
         let h = History::open(&path).unwrap();
         let first = h.enqueue_outbox_message("alice@example", false, "retry me").unwrap();
@@ -1878,7 +1878,7 @@ mod tests
     fn routing_errors_survive_confirmation_in_either_order_and_database_reopen()
     {
         for error_first in [false, true] {
-            let dir = std::env::temp_dir().join(format!("snack-error-{}", uuid::Uuid::new_v4()));
+            let dir = std::env::temp_dir().join(format!("snack-error-{}", crate::uuid::Uuid::new_v4()));
             let path = dir.join("history.sqlite");
             let h = History::open(&path).unwrap();
             let message = h.enqueue_outbox_message("alice@example", false, "recover me").unwrap();
@@ -1980,7 +1980,7 @@ mod tests
         thread_local! {
             static BLOCKED: RefCell<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>> = const { RefCell::new(None) };
         }
-        let directory = std::env::temp_dir().join(format!("snack-history-race-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("snack-history-race-{}", crate::uuid::Uuid::new_v4()));
         let path = directory.join("history.sqlite");
         let first = History::open(&path).unwrap();
         let original = first.insert("room", "alice", "same text", at(0), false, None).unwrap().unwrap();

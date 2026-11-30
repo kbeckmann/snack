@@ -268,7 +268,7 @@ pub fn recover_configuration(cfg: &SavedConfig) -> Result<(SavedConfig, Option<P
     };
     let backup = if let Some(bytes) = original {
         private_directory(parent).map_err(|error| error.to_string())?;
-        let backup = parent.join(format!("config-recovery-{}.toml", uuid::Uuid::new_v4()));
+        let backup = parent.join(format!("config-recovery-{}.toml", crate::uuid::Uuid::new_v4()));
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]

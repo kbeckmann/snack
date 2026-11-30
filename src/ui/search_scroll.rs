@@ -6,12 +6,12 @@ use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer
 use crate::Message;
 use crate::app::MESSAGE_SCROLL_ID;
 
-pub(crate) fn marker_id(token: uuid::Uuid) -> Id { Id::from(format!("search-layout-{token}")) }
+pub(crate) fn marker_id(token: crate::uuid::Uuid) -> Id { Id::from(format!("search-layout-{token}")) }
 
 // Scroll callbacks are omitted when content fits. Report the post-layout
 // search position explicitly, including that non-scrolling case.
 pub(crate) struct SearchScroll {
-    token: uuid::Uuid,
+    token: crate::uuid::Uuid,
     target: Option<Rectangle>,
     scroll: Option<(Rectangle, Rectangle)>,
     offset_y: Option<f32>,
@@ -19,7 +19,7 @@ pub(crate) struct SearchScroll {
 }
 
 impl SearchScroll {
-    pub(crate) fn new(token: uuid::Uuid) -> Self {
+    pub(crate) fn new(token: crate::uuid::Uuid) -> Self {
         Self { token, target: None, scroll: None, offset_y: None, at_bottom: None }
     }
 }
