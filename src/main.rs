@@ -10,6 +10,7 @@ mod lightbox;
 mod media;
 mod logging;
 mod notifications;
+mod platform;
 mod message;
 mod room;
 mod storage;

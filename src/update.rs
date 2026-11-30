@@ -4515,7 +4515,7 @@ impl Snack
             {
                 // A desktop launcher may wait for the browser to exit. Detach
                 // it so a link click cannot stall the UI and message handling.
-                if let Err(e) = open::that_detached(&url)
+                if let Err(e) = crate::platform::open_url(&url)
                 {
                     error!("Failed to open URL {}: {}", url, e);
                 }
