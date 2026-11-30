@@ -6120,6 +6120,10 @@ dependencies = [
 ]
 
 [[patch.unused]]
+name = "block"
+version = "0.1.6+patched"
+
+[[patch.unused]]
 name = "clipboard_x11"
 version = "0.4.3+patched"
 

@@ -70,3 +70,5 @@ window_clipboard = { path = "vendor/window_clipboard" }
 clipboard_macos = { path = "vendor/clipboard_macos" }
 clipboard_wayland = { path = "vendor/clipboard_wayland" }
 clipboard_x11 = { path = "vendor/clipboard_x11" }
+# Used by wgpu's Metal backend; patched for a future Rust; see vendor/README.md.
+block = { path = "vendor/block" }
