@@ -8,9 +8,10 @@ rust-version = "1.89"
 libxmpp = { version = "0.3.1", path = "vendor/libxmpp" }
 # Defaults minus the thread-pool executor (Snack runs on tokio), Linux
 # theme detection (Snack uses a fixed theme) and the tiny-skia software
-# renderer fallback (wgpu covers Metal, Vulkan, DX12 and GL).
+# renderer fallback (wgpu covers Metal, Vulkan, DX12 and GL). Images
+# decode only the formats enabled on `image` below, not image's defaults.
 iced = { version = "0.14.0", default-features = false, features = [
-    "tokio", "advanced", "wgpu", "crisp", "web-colors", "x11", "wayland", "image",
+    "tokio", "advanced", "wgpu", "crisp", "web-colors", "x11", "wayland", "image-without-codecs",
 ] }
 # Image previews are fetched by src/http.rs over the same rustls stack the
 # XMPP connection uses (vendor/libxmpp), then thumbnailed.
