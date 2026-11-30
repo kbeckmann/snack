@@ -143,7 +143,7 @@ fn dimensions(path: &Path) -> Option<(u32, u32)> {
     (w > 0 && h > 0 && (w as u64) * (h as u64) <= MAX_PIXELS).then_some((w, h))
 }
 
-pub async fn fetch(client: &reqwest::Client, url: &str, dir: &Path) -> Result<Preview, String> {
+pub async fn fetch(url: &str, dir: &Path) -> Result<Preview, String> {
     let name = cache_name(url);
     for ext in ["png", "jpg", "gif", "webp", "bmp"] {
         let path = dir.join(format!("{name}.{ext}"));
@@ -151,34 +151,19 @@ pub async fn fetch(client: &reqwest::Client, url: &str, dir: &Path) -> Result<Pr
     }
 
     // Ask first, so pages and large files are never downloaded.
-    let head = client.head(url).send().await;
-    let head_ok = match &head {
-        Ok(response) if response.status().is_success() => {
-            let headers = response.headers();
-            let kind = headers.get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
-            if image_extension(kind).is_none() { return Ok(Preview::None); }
-            let length = headers.get(reqwest::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
-            if length.is_some_and(|length| length > MAX_BYTES) { return Ok(Preview::None); }
-            true
-        }
+    let head = crate::http::head(url).await?;
+    if head.success() {
+        if image_extension(head.header("content-type").unwrap_or("")).is_none() { return Ok(Preview::None); }
+        if head.content_length().is_some_and(|length| length > MAX_BYTES) { return Ok(Preview::None); }
+    } else if !matches!(head.status, 403 | 405 | 501) {
         // Some servers refuse HEAD; the GET below still checks the type
         // before reading the body.
-        Ok(response) if matches!(response.status().as_u16(), 403 | 405 | 501) => false,
-        Ok(response) => return Err(format!("HEAD returned {}", response.status())),
-        Err(error) => return Err(error.to_string()),
-    };
-    let _ = head_ok;
-
-    let mut response = client.get(url).send().await.map_err(|e| e.to_string())?;
-    if !response.status().is_success() { return Err(format!("GET returned {}", response.status())); }
-    let kind = response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let Some(ext) = image_extension(&kind) else { return Ok(Preview::None); };
-    if response.content_length().is_some_and(|length| length > MAX_BYTES) { return Ok(Preview::None); }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        if bytes.len() as u64 + chunk.len() as u64 > MAX_BYTES { return Ok(Preview::None); }
-        bytes.extend_from_slice(&chunk);
+        return Err(format!("HEAD returned {}", head.status));
     }
+
+    let (head, body) = crate::http::get(url, MAX_BYTES, |head| image_extension(head.header("content-type").unwrap_or("")).is_some()).await?;
+    if !head.success() { return Err(format!("GET returned {}", head.status)); }
+    let (Some(ext), Some(bytes)) = (image_extension(head.header("content-type").unwrap_or("")), body) else { return Ok(Preview::None); };
 
     let path = dir.join(format!("{name}.{ext}"));
     let temp = dir.join(format!("{name}.{ext}.part"));
@@ -200,17 +185,6 @@ pub fn thumbnail_size(width: u32, height: u32) -> (f32, f32) {
     ((w * scale).max(16.), (h * scale).max(16.))
 }
 
-/// A shared HTTP client for previews.
-pub fn client() -> Option<reqwest::Client> {
-    static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| reqwest::Client::builder()
-        .user_agent(concat!("Snack/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(60))
-        .redirect(reqwest::redirect::Policy::limited(5))
-        .build().map_err(|error| log::warn!("Image previews are disabled: {error}")).ok()).clone()
-}
-
 /// Where previews are cached, created on first use.
 pub fn cache_dir() -> Option<PathBuf> {
     let dir = crate::storage::cache_dir()?.join("images");
@@ -223,8 +197,8 @@ pub async fn preview(url: String) -> Preview {
     static LIMIT: std::sync::OnceLock<Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
     let limit = LIMIT.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(PARALLEL))).clone();
     let _permit = limit.acquire_owned().await;
-    let (Some(client), Some(dir)) = (client(), cache_dir()) else { return Preview::None; };
-    match fetch(&client, &url, &dir).await {
+    let Some(dir) = cache_dir() else { return Preview::None; };
+    match fetch(&url, &dir).await {
         Ok(preview) => preview,
         Err(error) => { log::debug!("No preview for {url}: {error}"); Preview::None }
     }
@@ -309,18 +283,17 @@ mod tests {
     async fn images_are_checked_downloaded_cached_and_thumbnailed() {
         let addr = serve(png(1200, 600)).await;
         let dir = temp_dir("fetch");
-        let client = reqwest::Client::new();
         let url = format!("http://{addr}/a.png");
-        let Preview::Ready { path, thumb, width, height, .. } = fetch(&client, &url, &dir).await.unwrap() else { panic!("expected a preview"); };
+        let Preview::Ready { path, thumb, width, height, .. } = fetch(&url, &dir).await.unwrap() else { panic!("expected a preview"); };
         assert_eq!((width, height), (1200, 600));
         assert!(path.exists() && thumb.exists());
         assert_eq!(dimensions(&thumb), Some((480, 240)));
         // The second look uses the cache.
-        assert!(matches!(fetch(&client, &url, &dir).await.unwrap(), Preview::Ready { .. }));
+        assert!(matches!(fetch(&url, &dir).await.unwrap(), Preview::Ready { .. }));
         // Pages are not downloaded; a refused HEAD still works; fakes are dropped.
-        assert!(matches!(fetch(&client, &format!("http://{addr}/page"), &dir).await.unwrap(), Preview::None));
-        assert!(matches!(fetch(&client, &format!("http://{addr}/nohead"), &dir).await.unwrap(), Preview::Ready { .. }));
-        assert!(matches!(fetch(&client, &format!("http://{addr}/fake.png"), &dir).await.unwrap(), Preview::None));
+        assert!(matches!(fetch(&format!("http://{addr}/page"), &dir).await.unwrap(), Preview::None));
+        assert!(matches!(fetch(&format!("http://{addr}/nohead"), &dir).await.unwrap(), Preview::Ready { .. }));
+        assert!(matches!(fetch(&format!("http://{addr}/fake.png"), &dir).await.unwrap(), Preview::None));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
