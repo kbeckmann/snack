@@ -17,7 +17,7 @@
 //   remains as a fallback for servers (or rows) that lack one. See `insert`.
 
 use chrono::{ DateTime, TimeZone, Utc };
-use rusqlite::{ params, Connection, OptionalExtension };
+use crate::sqlite::{ params, Connection, OptionalExtension };
 
 // A message we got LIVE was stored with our local clock (`Utc::now()`), because
 // live stanzas carry no timestamp. When the server later replays that same
@@ -130,13 +130,13 @@ pub fn direct_chat_title(conversation: &str) -> String
         .unwrap_or_else(|| conversation.split('@').next().unwrap_or(conversation)).to_string()
 }
 
-fn to_dt(ms: i64, column: usize) -> rusqlite::Result<DateTime<Utc>>
+fn to_dt(ms: i64, column: usize) -> crate::sqlite::Result<DateTime<Utc>>
 {
     return Utc.timestamp_millis_opt(ms).single()
-        .ok_or(rusqlite::Error::IntegralValueOutOfRange(column, ms));
+        .ok_or(crate::sqlite::Error::IntegralValueOutOfRange(column, ms));
 }
 
-fn row_to_stored(row: &rusqlite::Row) -> rusqlite::Result<StoredMessage>
+fn row_to_stored(row: &crate::sqlite::Row) -> crate::sqlite::Result<StoredMessage>
 {
     let outbox_id: Option<i64> = row.get(4)?;
     let delivery = match (outbox_id, row.get::<_, i64>(5)?) {
@@ -158,7 +158,7 @@ fn row_to_stored(row: &rusqlite::Row) -> rusqlite::Result<StoredMessage>
     });
 }
 
-fn row_to_outbox(row: &rusqlite::Row) -> rusqlite::Result<OutboxItem>
+fn row_to_outbox(row: &crate::sqlite::Row) -> crate::sqlite::Result<OutboxItem>
 {
     Ok(OutboxItem { id: row.get(0)?, conversation: row.get(1)?, is_room: row.get::<_, i64>(2)? != 0,
         body: row.get(3)?, origin_id: row.get(4)? })
@@ -221,7 +221,7 @@ impl History
         } else { path };
         #[cfg(unix)]
         protect_history_files(path).map_err(|e| e.to_string())?;
-        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)
+        let conn = Connection::open_with_flags(path, crate::sqlite::OpenFlags::default() | crate::sqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)
             .map_err(|e| e.to_string())?;
 
         // This database also owns the outgoing queue. A successful commit must
@@ -236,16 +236,16 @@ impl History
         return Ok(Self { conn });
     }
 
-    fn has_legacy_content_constraint(conn: &Connection) -> rusqlite::Result<bool>
+    fn has_legacy_content_constraint(conn: &Connection) -> crate::sqlite::Result<bool>
     {
         // Inspect actual table constraints, not their SQL spelling or text
         // inside a default value. Modern partial dedup indexes are separate.
         let indexes = conn.prepare(r#"SELECT name FROM pragma_index_list('messages')
             WHERE "unique" = 1 AND origin = 'u' AND partial = 0"#)?
-            .query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map([], |row| row.get::<_, String>(0))?.collect::<crate::sqlite::Result<Vec<_>>>()?;
         for index in indexes {
             let columns = conn.prepare("SELECT name FROM pragma_index_info(?1)")?
-                .query_map([index], |row| row.get::<_, Option<String>>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                .query_map([index], |row| row.get::<_, Option<String>>(0))?.collect::<crate::sqlite::Result<Vec<_>>>()?;
             if columns.len() == 4 && ["conversation", "sender", "body", "ts"].iter().all(|expected|
                 columns.iter().any(|column| column.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(expected)))) {
                 return Ok(true);
@@ -254,7 +254,7 @@ impl History
         Ok(false)
     }
 
-    fn apply_schema(conn: &Connection) -> rusqlite::Result<()>
+    fn apply_schema(conn: &Connection) -> crate::sqlite::Result<()>
     {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS messages (
@@ -279,9 +279,9 @@ impl History
         // Assign each pending send a durable wire identity. Migration is atomic
         // and only fills missing values, so reopening never changes a retry ID.
         {
-            let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+            let tx = crate::sqlite::Transaction::new_unchecked(conn, crate::sqlite::TransactionBehavior::Immediate)?;
             let columns = tx.prepare("PRAGMA table_info(outbox)")?
-                .query_map([], |row| row.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                .query_map([], |row| row.get::<_, String>(1))?.collect::<crate::sqlite::Result<Vec<_>>>()?;
             if !columns.iter().any(|column| column.eq_ignore_ascii_case("origin_id")) {
                 tx.execute_batch("ALTER TABLE outbox ADD COLUMN origin_id TEXT;")?;
             }
@@ -295,7 +295,7 @@ impl History
                 conversation TEXT NOT NULL, is_room INTEGER NOT NULL, body TEXT NOT NULL,
                 created_ts INTEGER NOT NULL, error TEXT);")?;
             let context_columns = tx.prepare("PRAGMA table_info(outgoing_messages)")?
-                .query_map([], |row| row.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                .query_map([], |row| row.get::<_, String>(1))?.collect::<crate::sqlite::Result<Vec<_>>>()?;
             if !context_columns.iter().any(|name| name.eq_ignore_ascii_case("history_sender")) {
                 tx.execute_batch("ALTER TABLE outgoing_messages ADD COLUMN history_sender TEXT;")?;
             }
@@ -318,10 +318,10 @@ impl History
         // Older schemas treated identical content/timestamps as globally unique,
         // even when two distinct server stanza IDs proved they were different.
         {
-            let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+            let tx = crate::sqlite::Transaction::new_unchecked(conn, crate::sqlite::TransactionBehavior::Immediate)?;
             if Self::has_legacy_content_constraint(&tx)? {
                 let columns = tx.prepare("PRAGMA table_info(messages)")?
-                    .query_map([], |row| row.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                    .query_map([], |row| row.get::<_, String>(1))?.collect::<crate::sqlite::Result<Vec<_>>>()?;
                 let outbox = if columns.iter().any(|name| name.eq_ignore_ascii_case("outbox_id")) { "outbox_id" } else { "NULL" };
                 let origin = if columns.iter().any(|name| name.eq_ignore_ascii_case("unqueued_origin")) { "unqueued_origin" } else { "NULL" };
                 let state = if columns.iter().any(|name| name.eq_ignore_ascii_case("unqueued_state")) { "unqueued_state" } else { "0" };
@@ -344,11 +344,11 @@ impl History
             tx.commit()?;
         }
         let has_outbox_id = conn.prepare("PRAGMA table_info(messages)")?
-            .query_map([], |row| row.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?
+            .query_map([], |row| row.get::<_, String>(1))?.collect::<crate::sqlite::Result<Vec<_>>>()?
             .iter().any(|name| name.eq_ignore_ascii_case("outbox_id"));
         if !has_outbox_id { conn.execute_batch("ALTER TABLE messages ADD COLUMN outbox_id INTEGER;")?; }
         let message_columns = conn.prepare("PRAGMA table_info(messages)")?
-            .query_map([], |row| row.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map([], |row| row.get::<_, String>(1))?.collect::<crate::sqlite::Result<Vec<_>>>()?;
         if !message_columns.iter().any(|name| name.eq_ignore_ascii_case("unqueued_origin")) {
             conn.execute_batch("ALTER TABLE messages ADD COLUMN unqueued_origin TEXT;")?;
         }
@@ -359,7 +359,7 @@ impl History
         // definition avoids accepting a legacy predicate that only mentions a
         // new column in a comment or in the wrong condition. Replace atomically.
         {
-            let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+            let tx = crate::sqlite::Transaction::new_unchecked(conn, crate::sqlite::TransactionBehavior::Immediate)?;
             let index_sql: Option<String> = tx.query_row("SELECT sql FROM sqlite_master WHERE name = 'idx_msg_content' COLLATE NOCASE", [], |row| row.get(0)).optional()?;
             if index_sql.as_deref() != Some(CONTENT_INDEX_SQL) {
                 tx.execute_batch("DROP INDEX IF EXISTS idx_msg_content;")?;
@@ -408,7 +408,7 @@ impl History
     }
 
     // Remember a direct conversation and whether it is open in the sidebar.
-    pub fn record_direct_chat(&self, conversation: &str, title: &str, open: bool) -> rusqlite::Result<()>
+    pub fn record_direct_chat(&self, conversation: &str, title: &str, open: bool) -> crate::sqlite::Result<()>
     {
         self.conn.execute("INSERT INTO direct_chats (conversation, title, open) VALUES (?1, ?2, ?3)
             ON CONFLICT(conversation) DO UPDATE SET title = excluded.title, open = excluded.open",
@@ -417,7 +417,7 @@ impl History
     }
 
     // Known direct conversations, most recently active first.
-    pub fn direct_chats(&self) -> rusqlite::Result<Vec<DirectChat>>
+    pub fn direct_chats(&self) -> crate::sqlite::Result<Vec<DirectChat>>
     {
         let mut stmt = self.conn.prepare("SELECT d.conversation, d.title, d.open,
                 (SELECT max(m.ts) FROM messages m WHERE m.conversation = d.conversation) AS last
@@ -433,7 +433,7 @@ impl History
     // conversations once, as closed. A conversation is direct when it is a
     // private room-occupant chat (room/nick), or when every message in it was
     // sent by its peer or by this account. Saved rooms are never direct.
-    pub fn backfill_direct_chats(&self, own_name: &str, rooms: &std::collections::HashSet<String>) -> rusqlite::Result<()>
+    pub fn backfill_direct_chats(&self, own_name: &str, rooms: &std::collections::HashSet<String>) -> crate::sqlite::Result<()>
     {
         self.conn.execute_batch("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")?;
         let done: bool = self.conn.query_row("SELECT EXISTS(SELECT 1 FROM metadata WHERE key = 'direct_chats_backfilled')", [], |row| row.get(0))?;
@@ -537,16 +537,16 @@ impl History
         self.enqueue_outbox_message(conversation, is_room, body).map(|item| item.id)
     }
 
-    fn fill_outbox_origins(conn: &Connection) -> rusqlite::Result<()>
+    fn fill_outbox_origins(conn: &Connection) -> crate::sqlite::Result<()>
     {
         let missing = conn.prepare("SELECT id FROM outbox WHERE origin_id IS NULL OR origin_id = ''")?
-            .query_map([], |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map([], |row| row.get::<_, i64>(0))?.collect::<crate::sqlite::Result<Vec<_>>>()?;
         for id in missing {
             conn.execute("UPDATE outbox SET origin_id = ?1 WHERE id = ?2 AND (origin_id IS NULL OR origin_id = '')",
                 params![crate::uuid::Uuid::new_v4().to_string(), id])?;
         }
         let missing_context = conn.prepare("SELECT q.id FROM outbox q LEFT JOIN outgoing_messages o ON o.origin_id = q.origin_id WHERE o.origin_id IS NULL")?
-            .query_map([], |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map([], |row| row.get::<_, i64>(0))?.collect::<crate::sqlite::Result<Vec<_>>>()?;
         for id in missing_context {
             conn.execute("INSERT OR IGNORE INTO outgoing_messages (origin_id, outbox_id, conversation, is_room, body, created_ts)
                 SELECT origin_id, id, conversation, is_room, body, created_ts FROM outbox WHERE id = ?1", params![id])?;
@@ -562,7 +562,7 @@ impl History
         Some(item)
     }
 
-    fn enqueue_message(conn: &Connection, conversation: &str, is_room: bool, body: &str, history_sender: Option<&str>) -> rusqlite::Result<OutboxItem>
+    fn enqueue_message(conn: &Connection, conversation: &str, is_room: bool, body: &str, history_sender: Option<&str>) -> crate::sqlite::Result<OutboxItem>
     {
         let origin_id = crate::uuid::Uuid::new_v4().to_string();
         conn.execute("INSERT INTO outbox (conversation, is_room, body, created_ts, origin_id, attempted) VALUES (?1, ?2, ?3, ?4, ?5, 0)",
@@ -574,9 +574,9 @@ impl History
         Ok(OutboxItem { id, origin_id, conversation: conversation.into(), is_room, body: body.into() })
     }
 
-    pub fn enqueue_direct_message(&self, conversation: &str, sender: &str, body: &str) -> rusqlite::Result<(OutboxItem, StoredMessage)>
+    pub fn enqueue_direct_message(&self, conversation: &str, sender: &str, body: &str) -> crate::sqlite::Result<(OutboxItem, StoredMessage)>
     {
-        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
+        let tx = crate::sqlite::Transaction::new_unchecked(&self.conn, crate::sqlite::TransactionBehavior::Immediate)?;
         let item = Self::enqueue_message(&tx, conversation, false, body, Some(sender))?;
         tx.execute("INSERT INTO messages (conversation, sender, body, ts, live, outbox_id)
             SELECT conversation, ?1, body, created_ts, 1, id FROM outbox WHERE id = ?2", params![sender, item.id])?;
@@ -588,7 +588,7 @@ impl History
 
     // Queue the recovery metadata even when writing the history table fails.
     // Legacy unlinked messages have no sender marker and are never guessed at.
-    pub fn enqueue_direct_retry(&self, conversation: &str, sender: &str, body: &str) -> rusqlite::Result<OutboxItem>
+    pub fn enqueue_direct_retry(&self, conversation: &str, sender: &str, body: &str) -> crate::sqlite::Result<OutboxItem>
     {
         let tx = self.conn.unchecked_transaction()?;
         let item = Self::enqueue_message(&tx, conversation, false, body, Some(sender))?;
@@ -599,9 +599,9 @@ impl History
     // Recover a missing history copy without changing the durable wire identity.
     // The queue can remain available while the messages table temporarily fails.
     pub fn store_direct_message(&self, conversation: &str, sender: &str, body: &str,
-        received: DateTime<Utc>, outbox_id: i64) -> rusqlite::Result<StoredMessage>
+        received: DateTime<Utc>, outbox_id: i64) -> crate::sqlite::Result<StoredMessage>
     {
-        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
+        let tx = crate::sqlite::Transaction::new_unchecked(&self.conn, crate::sqlite::TransactionBehavior::Immediate)?;
         tx.execute("INSERT OR IGNORE INTO messages (conversation, sender, body, ts, live, outbox_id) VALUES (?1, ?2, ?3,
             COALESCE((SELECT created_ts FROM outgoing_messages WHERE outbox_id = ?5), ?4), 1, ?5)",
             params![conversation, sender, body, received.timestamp_millis(), outbox_id])?;
@@ -611,9 +611,9 @@ impl History
     }
 
     pub fn store_unqueued_direct(&self, origin: &str, conversation: &str, sender: &str,
-        body: &str, received: DateTime<Utc>, state: UnqueuedDelivery) -> rusqlite::Result<StoredMessage>
+        body: &str, received: DateTime<Utc>, state: UnqueuedDelivery) -> crate::sqlite::Result<StoredMessage>
     {
-        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
+        let tx = crate::sqlite::Transaction::new_unchecked(&self.conn, crate::sqlite::TransactionBehavior::Immediate)?;
         tx.execute("INSERT OR IGNORE INTO messages (conversation, sender, body, ts, live, unqueued_origin, unqueued_state)
             VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)", params![conversation, sender, body, received.timestamp_millis(), origin, state as i64])?;
         // A routing rejection is terminal even if an earlier transport result is late.
@@ -623,7 +623,7 @@ impl History
         Ok(stored)
     }
 
-    pub fn unqueued_direct(&self, origin: &str) -> rusqlite::Result<Option<(String, StoredMessage)>>
+    pub fn unqueued_direct(&self, origin: &str) -> crate::sqlite::Result<Option<(String, StoredMessage)>>
     {
         self.conn.query_row(&format!("{UNQUEUED_SELECT} WHERE unqueued_origin = ?1"), params![origin], |row| {
             let stored = row_to_stored(row)?;
@@ -633,7 +633,7 @@ impl History
     }
 
     // All queued messages, oldest-first, for replay on (re)connect / launch.
-    pub fn load_outbox(&self) -> rusqlite::Result<Vec<OutboxItem>>
+    pub fn load_outbox(&self) -> crate::sqlite::Result<Vec<OutboxItem>>
     {
         // An older running version may still insert rows without this column.
         // Persist an identity before such a row can be sent by this version.
@@ -646,7 +646,7 @@ impl History
 
     // A detached retry may reopen a store after a file was moved or removed.
     // An empty database cannot prove that a known send was confirmed/discarded.
-    pub fn has_outbox_context(&self, id: i64) -> rusqlite::Result<bool>
+    pub fn has_outbox_context(&self, id: i64) -> crate::sqlite::Result<bool>
     {
         self.conn.query_row("SELECT EXISTS(SELECT 1 FROM outgoing_messages WHERE outbox_id = ?1 UNION ALL SELECT 1 FROM outbox WHERE id = ?1)",
             params![id], |row| row.get(0))
@@ -655,7 +655,7 @@ impl History
     // Keep origin/context after transport acknowledgement: a routing error can
     // arrive later. Preserve context separately so older app versions still
     // see only pending messages in the original outbox table.
-    pub fn confirm_outbox(&self, id: i64) -> rusqlite::Result<()>
+    pub fn confirm_outbox(&self, id: i64) -> crate::sqlite::Result<()>
     {
         let tx = self.conn.unchecked_transaction()?;
         Self::fill_outbox_origins(&tx)?;
@@ -671,20 +671,20 @@ impl History
     }
 
     // Record before handing a send to the connection that it may be delivered.
-    pub fn mark_outbox_attempted(&self, id: i64) -> rusqlite::Result<()>
+    pub fn mark_outbox_attempted(&self, id: i64) -> crate::sqlite::Result<()>
     {
         self.conn.execute("UPDATE outbox SET attempted = 1 WHERE id = ?1 AND attempted = 0", params![id]).map(|_| ())
     }
 
     // Queued sends for this conversation that may already have been delivered.
-    pub fn attempted_queued(&self, conversation: &str, is_room: bool) -> rusqlite::Result<Vec<i64>>
+    pub fn attempted_queued(&self, conversation: &str, is_room: bool) -> crate::sqlite::Result<Vec<i64>>
     {
         self.conn.prepare("SELECT id FROM outbox WHERE conversation = ?1 AND is_room = ?2 AND attempted != 0")?
             .query_map(params![conversation, is_room as i64], |row| row.get(0))?.collect()
     }
 
     // When the oldest send still queued for this conversation was created.
-    pub fn oldest_queued(&self, conversation: &str, is_room: bool) -> rusqlite::Result<Option<DateTime<Utc>>>
+    pub fn oldest_queued(&self, conversation: &str, is_room: bool) -> crate::sqlite::Result<Option<DateTime<Utc>>>
     {
         let ts: Option<i64> = self.conn.query_row("SELECT min(created_ts) FROM outbox WHERE conversation = ?1 AND is_room = ?2",
             params![conversation, is_room as i64], |row| row.get(0))?;
@@ -694,34 +694,34 @@ impl History
     // Whether a room send with this origin is still awaiting confirmation.
     // Its origin ID is unguessable before delivery, so a copy of it in the
     // room's history proves an unacknowledged attempt reached the room.
-    pub fn has_queued_room_origin(&self, room: &str, body: &str, origin: &str) -> rusqlite::Result<bool>
+    pub fn has_queued_room_origin(&self, room: &str, body: &str, origin: &str) -> crate::sqlite::Result<bool>
     {
         self.conn.query_row("SELECT EXISTS(SELECT 1 FROM outbox WHERE origin_id = ?1 AND conversation = ?2 AND body = ?3 AND is_room = 1)",
             params![origin, room, body], |row| row.get(0))
     }
 
-    pub fn outgoing_by_origin(&self, origin: &str) -> rusqlite::Result<Option<OutboxItem>>
+    pub fn outgoing_by_origin(&self, origin: &str) -> crate::sqlite::Result<Option<OutboxItem>>
     {
         self.conn.query_row("SELECT outbox_id, conversation, is_room, body, origin_id FROM outgoing_messages WHERE origin_id = ?1",
             params![origin], row_to_outbox).optional()
     }
 
-    pub fn reject_outbox(&self, id: i64, reason: &str) -> rusqlite::Result<()>
+    pub fn reject_outbox(&self, id: i64, reason: &str) -> crate::sqlite::Result<()>
     {
         if self.conn.execute("UPDATE outgoing_messages SET error = ?1 WHERE outbox_id = ?2", params![reason, id])? == 0 {
-            return Err(rusqlite::Error::QueryReturnedNoRows);
+            return Err(crate::sqlite::Error::QueryReturnedNoRows);
         }
         Ok(())
     }
 
-    pub fn load_rejected_outbox(&self) -> rusqlite::Result<Vec<(OutboxItem, String)>>
+    pub fn load_rejected_outbox(&self) -> crate::sqlite::Result<Vec<(OutboxItem, String)>>
     {
         self.conn.prepare("SELECT outbox_id, conversation, is_room, body, origin_id, error FROM outgoing_messages WHERE error IS NOT NULL ORDER BY outbox_id ASC")?
             .query_map([], |row| Ok((row_to_outbox(row)?, row.get(5)?)))?.collect()
     }
 
     // Drop a queued message once it has been acknowledged.
-    pub fn remove_outbox(&self, id: i64) -> rusqlite::Result<()>
+    pub fn remove_outbox(&self, id: i64) -> crate::sqlite::Result<()>
     {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM outbox WHERE id = ?1", params![id])?;
@@ -746,7 +746,7 @@ impl History
         received: DateTime<Utc>,
         delayed: bool,
         stanza_id: Option<&str>,
-    ) -> rusqlite::Result<Option<i64>>
+    ) -> crate::sqlite::Result<Option<i64>>
     {
         self.store_message(conversation, sender, body, received, delayed, stanza_id, true, None)
             .map(|(stored, inserted)| inserted.then_some(stored.id))
@@ -756,13 +756,13 @@ impl History
     // millisecond timestamp match. Reuse it only when retrying this arrival.
     pub fn store_received(&self, receipt: crate::uuid::Uuid, conversation: &str, sender: &str, body: &str,
         received: DateTime<Utc>, delayed: bool, stanza_id: Option<&str>, allow_outgoing_fuzzy: bool)
-        -> rusqlite::Result<(StoredMessage, bool)>
+        -> crate::sqlite::Result<(StoredMessage, bool)>
     {
         self.store_message(conversation, sender, body, received, delayed, stanza_id, allow_outgoing_fuzzy, Some(&receipt.to_string()))
     }
 
     pub fn store_with_policy(&self, conversation: &str, sender: &str, body: &str,
-        received: DateTime<Utc>, delayed: bool, stanza_id: Option<&str>, allow_outgoing_fuzzy: bool) -> rusqlite::Result<StoredMessage>
+        received: DateTime<Utc>, delayed: bool, stanza_id: Option<&str>, allow_outgoing_fuzzy: bool) -> crate::sqlite::Result<StoredMessage>
     {
         self.store_message(conversation, sender, body, received, delayed, stanza_id, allow_outgoing_fuzzy, None).map(|(stored, _)| stored)
     }
@@ -770,7 +770,7 @@ impl History
     fn store_message(
         &self, conversation: &str, sender: &str, body: &str,
         received: DateTime<Utc>, delayed: bool, stanza_id: Option<&str>, allow_outgoing_fuzzy: bool, receipt: Option<&str>,
-    ) -> rusqlite::Result<(StoredMessage, bool)>
+    ) -> crate::sqlite::Result<(StoredMessage, bool)>
     {
         // Received messages are the bulk of all writes (a busy room, or an
         // archive catch-up after wake), and with synchronous=FULL each one cost
@@ -791,17 +791,17 @@ impl History
     fn store_message_inner(
         &self, conversation: &str, sender: &str, body: &str,
         received: DateTime<Utc>, delayed: bool, stanza_id: Option<&str>, allow_outgoing_fuzzy: bool, receipt: Option<&str>,
-    ) -> rusqlite::Result<(StoredMessage, bool)>
+    ) -> crate::sqlite::Result<(StoredMessage, bool)>
     {
         // Take the write reservation before reading candidates. Otherwise two
         // connections can both select the same live twin, and the later update
         // silently discards a distinct archived message after the first claims it.
-        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
+        let tx = crate::sqlite::Transaction::new_unchecked(&self.conn, crate::sqlite::TransactionBehavior::Immediate)?;
         let prior = if let Some(receipt) = receipt {
             match tx.query_row("SELECT r.message_id, m.conversation FROM message_receipts r JOIN messages m ON m.id = r.message_id
                 WHERE receipt_id = ?1", [receipt], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))).optional()? {
                 Some((id, owner)) if owner == conversation => Some(id),
-                Some(_) => return Err(rusqlite::Error::InvalidQuery),
+                Some(_) => return Err(crate::sqlite::Error::InvalidQuery),
                 None => None,
             }
         } else if !delayed && stanza_id.is_none() {
@@ -830,7 +830,7 @@ impl History
         delayed: bool,
         stanza_id: Option<&str>,
         allow_outgoing_fuzzy: bool,
-    ) -> rusqlite::Result<(i64, bool)>
+    ) -> crate::sqlite::Result<(i64, bool)>
     {
         let ts = received.timestamp_millis();
         let live = if delayed { 0 } else { 1 };
@@ -946,7 +946,7 @@ impl History
     pub fn store(
         &self, conversation: &str, sender: &str, body: &str,
         received: DateTime<Utc>, delayed: bool, stanza_id: Option<&str>,
-    ) -> rusqlite::Result<StoredMessage>
+    ) -> crate::sqlite::Result<StoredMessage>
     {
         self.store_message(conversation, sender, body, received, delayed, stanza_id, true, None).map(|(stored, _)| stored)
     }
@@ -954,7 +954,7 @@ impl History
     // Caller validates its own sender and conversation. Live self-chat echoes
     // retain local timestamps/live status; archive copies carry server time.
     pub fn reconcile_own_direct_copy(&self, conversation: &str, body: &str, origin: &str,
-        received: DateTime<Utc>, stanza_id: Option<&str>, delayed: bool) -> rusqlite::Result<Option<(StoredMessage, Vec<i64>)>>
+        received: DateTime<Utc>, stanza_id: Option<&str>, delayed: bool) -> crate::sqlite::Result<Option<(StoredMessage, Vec<i64>)>>
     {
         self.reconcile_known_origin(conversation, body, origin, received, stanza_id, None, delayed)
             .map(|found| found.map(|(stored, merged, _)| (stored, merged)))
@@ -962,16 +962,16 @@ impl History
 
     // A current live room echo is authority; an old nickname in history is not.
     pub fn reconcile_own_room_origin(&self, room: &str, nick: &str, body: &str, origin: &str,
-        received: DateTime<Utc>, stanza_id: Option<&str>) -> rusqlite::Result<Option<(StoredMessage, Vec<i64>, bool)>>
+        received: DateTime<Utc>, stanza_id: Option<&str>) -> crate::sqlite::Result<Option<(StoredMessage, Vec<i64>, bool)>>
     {
         self.reconcile_known_origin(room, body, origin, received, stanza_id, Some(nick), false)
     }
 
     fn reconcile_known_origin(&self, conversation: &str, body: &str, origin: &str,
         received: DateTime<Utc>, stanza_id: Option<&str>, room_nick: Option<&str>, delayed: bool)
-        -> rusqlite::Result<Option<(StoredMessage, Vec<i64>, bool)>>
+        -> crate::sqlite::Result<Option<(StoredMessage, Vec<i64>, bool)>>
     {
-        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
+        let tx = crate::sqlite::Transaction::new_unchecked(&self.conn, crate::sqlite::TransactionBehavior::Immediate)?;
         let mut created = false;
         if let Some(nick) = room_nick {
             // The caller verified a live echo from its current room identity.
@@ -997,11 +997,11 @@ impl History
             let existing = tx.prepare("SELECT id FROM messages WHERE conversation = ?1 AND stanza_id = ?2
                 UNION SELECT a.message_id FROM message_stanza_aliases a JOIN messages m ON m.id = a.message_id
                 WHERE a.conversation = ?1 AND a.stanza_id = ?2")?
-                .query_map(params![conversation, sid], |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                .query_map(params![conversation, sid], |row| row.get::<_, i64>(0))?.collect::<crate::sqlite::Result<Vec<_>>>()?;
             for other in existing.into_iter().filter(|other| *other != id) {
                 let (duplicate, live, timestamp): (bool, bool, i64) = tx.query_row("SELECT (sender = ?1 OR sender = ?4) AND body = ?2 AND outbox_id IS NULL AND unqueued_origin IS NULL, live, ts
                     FROM messages WHERE id = ?3", params![sender, body, other, room_nick.unwrap_or(&sender)], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
-                if !duplicate { return Err(rusqlite::Error::InvalidQuery); }
+                if !duplicate { return Err(crate::sqlite::Error::InvalidQuery); }
                 if delayed && !live { server_ts = server_ts.min(timestamp); }
                 tx.execute("UPDATE message_stanza_aliases SET message_id = ?1 WHERE message_id = ?2", params![id, other])?;
                 tx.execute("INSERT OR IGNORE INTO message_stanza_aliases (conversation, stanza_id, message_id)
@@ -1033,7 +1033,7 @@ impl History
 
     // The most recent `limit` messages of a conversation, oldest-first (ready to
     // append straight into a render buffer).
-    pub fn load_tail(&self, conversation: &str, limit: usize) -> rusqlite::Result<Vec<StoredMessage>>
+    pub fn load_tail(&self, conversation: &str, limit: usize) -> crate::sqlite::Result<Vec<StoredMessage>>
     {
         return self.query_desc_then_reverse(
             &format!("{MESSAGE_SELECT}
@@ -1044,7 +1044,7 @@ impl History
     }
 
     // The `limit` messages immediately older than the (ts, id) cursor, oldest-first.
-    pub fn load_older(&self, conversation: &str, before_ts: i64, before_id: i64, limit: usize) -> rusqlite::Result<Vec<StoredMessage>>
+    pub fn load_older(&self, conversation: &str, before_ts: i64, before_id: i64, limit: usize) -> crate::sqlite::Result<Vec<StoredMessage>>
     {
         return self.query_desc_then_reverse(
             &format!("{MESSAGE_SELECT}
@@ -1058,14 +1058,14 @@ impl History
     // paging frontier. Skip those identities in SQL rather than consuming the
     // page budget (and UI updates) on duplicate-only pages.
     pub fn load_unloaded_older(&self, conversation: &str, cursor: Option<(i64, i64)>, loaded: &[i64], limit: usize)
-        -> rusqlite::Result<Vec<StoredMessage>>
+        -> crate::sqlite::Result<Vec<StoredMessage>>
     {
         let filter = Self::unloaded_filter(cursor, loaded);
         self.query_desc_then_reverse(&format!("{MESSAGE_SELECT}{filter} ORDER BY ts DESC, id DESC LIMIT ?4"),
             params![conversation, cursor.map(|key| key.0), cursor.map(|key| key.1), limit as i64])
     }
 
-    pub fn has_unloaded_older(&self, conversation: &str, cursor: Option<(i64, i64)>, loaded: &[i64]) -> rusqlite::Result<bool>
+    pub fn has_unloaded_older(&self, conversation: &str, cursor: Option<(i64, i64)>, loaded: &[i64]) -> crate::sqlite::Result<bool>
     {
         let filter = Self::unloaded_filter(cursor, loaded);
         self.exists(&format!("SELECT 1 FROM messages{filter} LIMIT ?4"),
@@ -1094,7 +1094,7 @@ impl History
         center_id: i64,
         before: usize,
         after: usize,
-    ) -> rusqlite::Result<Vec<StoredMessage>>
+    ) -> crate::sqlite::Result<Vec<StoredMessage>>
     {
         let Some(center_ts) = self.message_ts(conversation, center_id)? else { return Ok(Vec::new()); };
 
@@ -1112,14 +1112,14 @@ impl History
 
     // Only delayed/archive provenance can bound a server-time query. A live
     // row's timestamp is our receipt clock and may be arbitrarily skewed.
-    pub fn archived_received(&self, conversation: &str, id: i64) -> rusqlite::Result<Option<DateTime<Utc>>>
+    pub fn archived_received(&self, conversation: &str, id: i64) -> crate::sqlite::Result<Option<DateTime<Utc>>>
     {
         self.conn.query_row("SELECT ts FROM messages WHERE conversation = ?1 AND id = ?2 AND live = 0",
             params![conversation, id], |row| row.get::<_, i64>(0)).optional()?
             .map(|ts| to_dt(ts, 0)).transpose()
     }
 
-    pub fn archive_sync(&self, conversation: &str) -> rusqlite::Result<ArchiveSync> {
+    pub fn archive_sync(&self, conversation: &str) -> crate::sqlite::Result<ArchiveSync> {
         self.conn.query_row("SELECT received, before_id, newest FROM archive_sync WHERE conversation = ?1", [conversation], |row| {
             let received: Option<i64> = row.get(0)?;
             let newest: Option<i64> = row.get(2)?;
@@ -1128,7 +1128,7 @@ impl History
         }).optional().map(|state| state.unwrap_or_default())
     }
 
-    pub fn save_archive_sync(&self, conversation: &str, state: &ArchiveSync) -> rusqlite::Result<()> {
+    pub fn save_archive_sync(&self, conversation: &str, state: &ArchiveSync) -> crate::sqlite::Result<()> {
         self.conn.execute("INSERT INTO archive_sync(conversation, received, before_id, newest) VALUES (?1, ?2, ?3, ?4)
             ON CONFLICT(conversation) DO UPDATE SET received=excluded.received, before_id=excluded.before_id, newest=excluded.newest",
             params![conversation, state.received.map(|stamp| stamp.timestamp_millis()), state.before,
@@ -1138,7 +1138,7 @@ impl History
 
     // Timestamp of the most recent stored message. A local receipt clock is
     // not a server sync boundary; archive_sync owns that checkpoint separately.
-    pub fn newest_received(&self, conversation: &str) -> rusqlite::Result<Option<DateTime<Utc>>>
+    pub fn newest_received(&self, conversation: &str) -> crate::sqlite::Result<Option<DateTime<Utc>>>
     {
         return self.conn
             .query_row(
@@ -1149,14 +1149,14 @@ impl History
             .and_then(|ts| ts.map(|ts| to_dt(ts, 0)).transpose());
     }
 
-    fn message_ts(&self, conversation: &str, id: i64) -> rusqlite::Result<Option<i64>>
+    fn message_ts(&self, conversation: &str, id: i64) -> crate::sqlite::Result<Option<i64>>
     {
         return self.conn
             .query_row("SELECT ts FROM messages WHERE conversation = ?1 AND id = ?2", params![conversation, id], |r| r.get(0))
             .optional();
     }
 
-    pub fn has_older(&self, conversation: &str, before_ts: i64, before_id: i64) -> rusqlite::Result<bool>
+    pub fn has_older(&self, conversation: &str, before_ts: i64, before_id: i64) -> crate::sqlite::Result<bool>
     {
         return self.exists(
             "SELECT 1 FROM messages
@@ -1165,7 +1165,7 @@ impl History
         );
     }
 
-    pub fn has_newer(&self, conversation: &str, after_ts: i64, after_id: i64) -> rusqlite::Result<bool>
+    pub fn has_newer(&self, conversation: &str, after_ts: i64, after_id: i64) -> crate::sqlite::Result<bool>
     {
         return self.exists(
             "SELECT 1 FROM messages
@@ -1176,7 +1176,7 @@ impl History
 
     // Substring search (case-insensitive over ASCII). Keep the most recent
     // `limit` hits, returned oldest-first so find starts at the latest match.
-    pub fn search(&self, conversation: Option<&str>, query: &str, limit: usize) -> rusqlite::Result<Vec<SearchHit>>
+    pub fn search(&self, conversation: Option<&str>, query: &str, limit: usize) -> crate::sqlite::Result<Vec<SearchHit>>
     {
         let needle = format!("%{}%", escape_like(query));
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
@@ -1195,7 +1195,7 @@ impl History
 
     // Apply the open-conversation scope before LIMIT. Filtering a capped
     // global result afterwards lets closed conversations crowd out real hits.
-    pub fn search_conversations(&self, conversations: &[&str], query: &str, limit: usize) -> rusqlite::Result<Vec<SearchHit>>
+    pub fn search_conversations(&self, conversations: &[&str], query: &str, limit: usize) -> crate::sqlite::Result<Vec<SearchHit>>
     {
         if conversations.is_empty() { return Ok(Vec::new()); }
         let placeholders = vec!["?"; conversations.len()].join(",");
@@ -1204,36 +1204,36 @@ impl History
             ORDER BY ts DESC, id DESC LIMIT ?", placeholders);
         let needle = format!("%{}%", escape_like(query));
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let mut parameters: Vec<&dyn rusqlite::ToSql> = conversations.iter().map(|jid| jid as &dyn rusqlite::ToSql).collect();
+        let mut parameters: Vec<&dyn crate::sqlite::ToSql> = conversations.iter().map(|jid| jid as &dyn crate::sqlite::ToSql).collect();
         parameters.push(&needle);
         parameters.push(&limit);
         self.query_search(&sql, &parameters)
     }
 
-    fn query_search(&self, sql: &str, parameters: &[&dyn rusqlite::ToSql]) -> rusqlite::Result<Vec<SearchHit>>
+    fn query_search(&self, sql: &str, parameters: &[&dyn crate::sqlite::ToSql]) -> crate::sqlite::Result<Vec<SearchHit>>
     {
         let mut stmt = self.conn.prepare(sql)?;
         let mut hits = stmt.query_map(parameters, |row| Ok(SearchHit {
             id: row.get(0)?, conversation: row.get(1)?, received: to_dt(row.get(2)?, 2)?,
-        }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        }))?.collect::<crate::sqlite::Result<Vec<_>>>()?;
         hits.reverse();
         Ok(hits)
     }
 
-    fn query_desc_then_reverse(&self, sql: &str, p: &[&dyn rusqlite::ToSql]) -> rusqlite::Result<Vec<StoredMessage>>
+    fn query_desc_then_reverse(&self, sql: &str, p: &[&dyn crate::sqlite::ToSql]) -> crate::sqlite::Result<Vec<StoredMessage>>
     {
         let mut v = self.query_asc(sql, p)?;
         v.reverse();
         return Ok(v);
     }
 
-    fn query_asc(&self, sql: &str, p: &[&dyn rusqlite::ToSql]) -> rusqlite::Result<Vec<StoredMessage>>
+    fn query_asc(&self, sql: &str, p: &[&dyn crate::sqlite::ToSql]) -> crate::sqlite::Result<Vec<StoredMessage>>
     {
         let mut stmt = self.conn.prepare(sql)?;
         return stmt.query_map(p, row_to_stored)?.collect();
     }
 
-    fn exists(&self, sql: &str, p: &[&dyn rusqlite::ToSql]) -> rusqlite::Result<bool>
+    fn exists(&self, sql: &str, p: &[&dyn crate::sqlite::ToSql]) -> crate::sqlite::Result<bool>
     {
         return self.conn.query_row(sql, p, |_| Ok(())).optional().map(|row| row.is_some());
     }
@@ -1868,7 +1868,7 @@ mod tests
             CREATE TRIGGER fail_origin_migration BEFORE UPDATE ON outbox BEGIN SELECT RAISE(ABORT, 'injected failure'); END;").unwrap();
         assert!(History::apply_schema(&conn).is_err());
         let columns = conn.prepare("PRAGMA table_info(outbox)").unwrap()
-            .query_map([], |row| row.get::<_, String>(1)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+            .query_map([], |row| row.get::<_, String>(1)).unwrap().collect::<crate::sqlite::Result<Vec<_>>>().unwrap();
         assert!(!columns.iter().any(|column| column == "origin_id"));
         assert_eq!(conn.query_row("SELECT body FROM outbox", [], |row| row.get::<_, String>(0)).unwrap(), "keep me");
         conn.execute_batch("DROP TRIGGER fail_origin_migration").unwrap();
