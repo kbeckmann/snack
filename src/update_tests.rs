@@ -1424,6 +1424,36 @@ fn caret_commands_reach_document_and_paragraph_boundaries() {
     let _ = s.update(Message::ComposerEdit(EditCommand::Vertical { down: true, select: false }));
     assert_eq!(caret(&s), (0, 7));
     assert!(s.message_input.selection().is_none());
+    // Next to last character of the last line: Down goes to the end, Up
+    // to the line above, never sideways on the same line.
+    let mut s = composer_with("first line\nsecond line", 1, 10);
+    let _ = s.update(Message::ComposerEdit(EditCommand::Vertical { down: true, select: false }));
+    assert_eq!(caret(&s), (1, 11));
+    let mut s = composer_with("first line\nsecond line", 1, 10);
+    let _ = s.update(Message::ComposerEdit(EditCommand::Vertical { down: false, select: false }));
+    assert_eq!(caret(&s).0, 0);
+    // With a selection on the first or last line, Up and Down leave from
+    // its edge and then go to the document's start or end.
+    for (down, expected) in [(false, (0, 0)), (true, (0, 7))] {
+        let mut s = composer_with("one two", 0, 2);
+        let _ = s.update(Message::InputAction(text_editor::Action::Select(text_editor::Motion::Right)));
+        let _ = s.update(Message::InputAction(text_editor::Action::Select(text_editor::Motion::Right)));
+        let _ = s.update(Message::ComposerEdit(EditCommand::Vertical { down, select: false }));
+        assert_eq!(caret(&s), expected, "down={down}");
+        assert!(s.message_input.selection().is_none());
+    }
+    // Already at the end of the last line: Down stays there.
+    for (text, line, column) in [("a", 0, 1), ("one\ntwo", 1, 3)] {
+        let mut s = composer_with(text, line, column);
+        // Lay the editor out, as the app has; unshaped text does not move.
+        let mut widget = crate::ui::chat::view(&s);
+        let mut tree = Tree::new(&widget);
+        let size = iced::Size::new(600.0, 400.0);
+        let _ = widget.as_widget_mut().layout(&mut tree, &renderer(), &layout::Limits::new(size, size));
+        drop(widget);
+        let _ = s.update(Message::ComposerEdit(EditCommand::Vertical { down: true, select: false }));
+        assert_eq!(caret(&s), (line, column), "{text:?}");
+    }
 
     // Paragraph steps: backward to the start (then the previous paragraph),
     // forward to the end (GTK, macOS) or the next paragraph's start (Windows).

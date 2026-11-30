@@ -2180,9 +2180,15 @@ impl Snack
             EditCommand::DeleteWordForward => self.delete_composer_text(Motion::WordRight, true),
             EditCommand::DeleteToLineStart => self.delete_composer_text(Motion::Home, false),
             EditCommand::Vertical { down, select } => {
+                // Leave a selection from its start (Up) or end (Down) first.
+                if !select && self.message_input.selection().is_some() {
+                    self.composer_action(Action::Move(if down { Motion::Right } else { Motion::Left }));
+                }
+                let position = self.message_input.cursor().position;
                 let step = if down { Motion::Down } else { Motion::Up };
                 self.composer_action(if select { Action::Select(step) } else { Action::Move(step) });
-                // NSTextView moves to the start/end past the first/last line.
+                // NSTextView moves to the start/end past the first/last line,
+                // where the editor stays put.
                 if self.message_input.cursor().position == position {
                     let edge = if down { Motion::DocumentEnd } else { Motion::DocumentStart };
                     self.composer_action(if select { Action::Select(edge) } else { Action::Move(edge) });
