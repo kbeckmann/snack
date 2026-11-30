@@ -316,6 +316,15 @@ mod tests {
         out
     }
 
+    // The renderer's own loader (vendored iced_graphics) also turns photos
+    // upright, from the decoder's EXIF orientation.
+    #[test]
+    fn the_renderer_loads_rotated_photos_upright() {
+        let handle = iced::widget::image::Handle::from_bytes(rotated_jpeg(40, 20));
+        let buffer = iced_winit::graphics::image::load(&handle).unwrap();
+        assert_eq!(buffer.dimensions(), (20, 40));
+    }
+
     #[tokio::test]
     async fn rotated_photos_are_shown_upright_everywhere() {
         let dir = temp_dir("upright");
