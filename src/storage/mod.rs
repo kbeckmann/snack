@@ -171,9 +171,18 @@ pub(crate) fn config_path() -> Option<PathBuf>
     Some(TEST_CONFIG_DIR.with(|dir| dir.0.join(CONFIG_FILE)))
 }
 
+/// `SNACK_PROFILE_DIR` keeps configuration, history, the instance lock and
+/// caches in one separate directory, e.g. to run a second build side by side.
+#[cfg(not(test))]
+pub(crate) fn profile_dir() -> Option<PathBuf>
+{
+    std::env::var_os("SNACK_PROFILE_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from)
+}
+
 #[cfg(not(test))]
 pub(crate) fn config_path() -> Option<PathBuf>
 {
+    if let Some(dir) = profile_dir() { return Some(dir.join(CONFIG_FILE)); }
     return ProjectDirs::from("org", "snack", "snack")
         .map(|d| d.config_dir().join(CONFIG_FILE));
 }
@@ -209,7 +218,10 @@ pub fn history_path() -> Option<PathBuf>
     #[cfg(test)]
     { return config_path().map(|path| path.with_file_name(HISTORY_FILE)); }
     #[cfg(not(test))]
-    { return ProjectDirs::from("org", "snack", "snack").map(|d| d.data_dir().join(HISTORY_FILE)); }
+    {
+        if let Some(dir) = profile_dir() { return Some(dir.join(HISTORY_FILE)); }
+        return ProjectDirs::from("org", "snack", "snack").map(|d| d.data_dir().join(HISTORY_FILE));
+    }
 }
 
 // Open (creating if needed) the persistent chat-log store.
