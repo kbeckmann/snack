@@ -29,6 +29,7 @@ pub struct Instance
     // after a crash. The kernel releases the lock when the process/handle ends.
     _lock: File,
     stopped: Arc<AtomicBool>,
+    port: u16,
     listener: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -37,8 +38,12 @@ impl Drop for Instance
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::Release);
         if let Some(listener) = self.listener.take() {
-            listener.thread().unpark();
-            let _ = listener.join();
+            // Wake the blocking accept so the thread observes `stopped`. If the
+            // connection fails the listener is already gone; don't hang exit on it.
+            match TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, self.port)), Duration::from_millis(200)) {
+                Ok(_) => { let _ = listener.join(); }
+                Err(error) => log::warn!("Could not wake activation listener: {error}"),
+            }
         }
     }
 }
@@ -82,10 +87,13 @@ fn acquire_at(path: &Path, activation: Arc<Notify>) -> io::Result<Option<Instanc
         Err(TryLockError::Error(error)) => return Err(error),
     }
 
+    // Blocking accept: the thread sleeps in the kernel until a second launch
+    // connects. Polling a non-blocking socket here cost ~50 wakeups/s for the
+    // lifetime of the app. Drop unblocks it with a self-connection.
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    listener.set_nonblocking(true)?;
+    let port = listener.local_addr()?.port();
     let token = uuid::Uuid::new_v4().to_string();
-    let endpoint = format!("{} {token}", listener.local_addr()?.port());
+    let endpoint = format!("{port} {token}");
     // Separate metadata from the locked file: Windows exclusive file locks can
     // also deny reads. Atomic replacement avoids a partial startup endpoint.
     crate::storage::save_config_file(&path.with_extension("endpoint"), endpoint.as_bytes())?;
@@ -94,6 +102,7 @@ fn acquire_at(path: &Path, activation: Arc<Notify>) -> io::Result<Option<Instanc
     let thread = std::thread::Builder::new().name("snack-activation".into()).spawn(move || {
         while !stop.load(Ordering::Acquire) {
             match listener.accept() {
+                Ok(_) if stop.load(Ordering::Acquire) => break,
                 Ok((mut stream, _)) => {
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
                     let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
@@ -103,12 +112,12 @@ fn acquire_at(path: &Path, activation: Arc<Notify>) -> io::Result<Option<Instanc
                         let _ = stream.write_all(&[1]);
                     }
                 }
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => std::thread::park_timeout(Duration::from_millis(20)),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => { log::warn!("Activation listener failed: {error}"); break; }
             }
         }
     })?;
-    Ok(Some(Instance { _lock: lock, stopped, listener: Some(thread) }))
+    Ok(Some(Instance { _lock: lock, stopped, port, listener: Some(thread) }))
 }
 
 fn activate_existing(path: &Path) -> io::Result<()>
