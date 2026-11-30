@@ -347,7 +347,10 @@ impl graphics::Compositor for Compositor {
                 height,
                 alpha_mode: self.alpha_mode,
                 view_formats: vec![],
-                desired_maximum_frame_latency: 1,
+                // Three drawables, not two (Snack local change). With two,
+                // a frame presented as the window gets covered is never
+                // shown, and the next frame waits a second for a drawable.
+                desired_maximum_frame_latency: 2,
             },
         );
     }
