@@ -2,13 +2,12 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::PathBuf;
-use std::sync::Mutex;
 
-use keyring_core::Entry;
 use log::warn;
 use serde::{ Deserialize, Serialize };
 
 pub mod history;
+mod secrets;
 #[cfg(all(target_os = "macos", not(test)))]
 mod sealed_password;
 
@@ -92,60 +91,6 @@ impl SavedConfig
 fn bare_account(jid: &str) -> String
 {
     jid.split('/').next().unwrap_or(jid).to_string()
-}
-
-// A backend that was unavailable at startup must be retried later. Cache
-// successful registration only, and serialize it across credential operations.
-fn initialize_keyring(state: &Mutex<bool>, register: impl FnOnce() -> Result<(), String>) -> Result<(), String>
-{
-    let mut initialized = state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !*initialized {
-        register()?;
-        *initialized = true;
-    }
-    Ok(())
-}
-
-#[cfg(not(test))]
-fn init_keyring()
-{
-    static INITIALIZED: Mutex<bool> = Mutex::new(false);
-    if let Err(error) = initialize_keyring(&INITIALIZED, register_default_store) {
-        warn!("Failed to register keyring backend; saved passwords will not work: {}", error);
-    }
-}
-
-#[cfg(all(not(test), target_os = "macos"))]
-fn register_default_store() -> Result<(), String>
-{
-    let store = apple_native_keyring_store::keychain::Store::new()
-        .map_err(|e| e.to_string())?;
-    keyring_core::set_default_store(store);
-    return Ok(());
-}
-
-#[cfg(all(not(test), target_os = "windows"))]
-fn register_default_store() -> Result<(), String>
-{
-    let store = windows_native_keyring_store::Store::new()
-        .map_err(|e| e.to_string())?;
-    keyring_core::set_default_store(store);
-    return Ok(());
-}
-
-#[cfg(all(not(test), target_os = "linux"))]
-fn register_default_store() -> Result<(), String>
-{
-    let store = zbus_secret_service_keyring_store::Store::new()
-        .map_err(|e| e.to_string())?;
-    keyring_core::set_default_store(store);
-    return Ok(());
-}
-
-#[cfg(all(not(test), not(any(target_os = "macos", target_os = "windows", target_os = "linux"))))]
-fn register_default_store() -> Result<(), String>
-{
-    return Err("no keyring backend for this platform".to_string());
 }
 
 // Tests that exercise conversation switches and sends also save drafts. Give
@@ -420,43 +365,17 @@ pub(crate) fn save_config_file(path: &std::path::Path, bytes: &[u8]) -> io::Resu
     Ok(())
 }
 
-#[cfg(not(test))]
-fn password_entry(jid: &str) -> keyring_core::Result<Entry>
-{
-    init_keyring();
-    Entry::new(KEYRING_SERVICE, jid)
-}
-
-// Each test thread has an isolated mock store, including tests that exercise
-// the real login/removal handlers. Never register or access the OS keychain.
 #[cfg(test)]
-std::thread_local! {
-    static TEST_PASSWORDS: std::cell::RefCell<HashMap<String, std::sync::Arc<keyring_core::mock::Cred>>> = Default::default();
-}
-
-#[cfg(test)]
-fn password_entry(jid: &str) -> keyring_core::Result<Entry>
+pub(crate) fn fail_next_password_operation(jid: &str, reason: &str)
 {
-    TEST_PASSWORDS.with(|entries| {
-        let credential = entries.borrow_mut().entry(jid.to_string()).or_insert_with(|| std::sync::Arc::new(keyring_core::mock::Cred {
-            specifiers: (KEYRING_SERVICE.into(), jid.into()), inner: Default::default(),
-        })).clone();
-        Ok(Entry::new_with_credential(credential))
-    })
-}
-
-#[cfg(test)]
-pub(crate) fn fail_next_password_operation(jid: &str, error: keyring_core::Error)
-{
-    let entry = password_entry(jid).unwrap();
-    entry.as_any().downcast_ref::<keyring_core::mock::Cred>().unwrap().set_error(error);
+    secrets::fail_next(KEYRING_SERVICE, jid, reason);
 }
 
 fn load_keyring_password(jid: &str) -> Result<Option<String>, String>
 {
-    match password_entry(jid).and_then(|entry| entry.get_password()) {
+    match secrets::get(KEYRING_SERVICE, jid) {
         Ok(password) => Ok(Some(password)),
-        Err(keyring_core::Error::NoEntry) => Ok(None),
+        Err(secrets::Error::NoEntry) => Ok(None),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -464,15 +383,13 @@ fn load_keyring_password(jid: &str) -> Result<Option<String>, String>
 #[cfg(not(all(target_os = "macos", not(test))))]
 fn save_keyring_password(jid: &str, password: &str) -> Result<(), String>
 {
-    let entry = password_entry(jid).map_err(|e| e.to_string())?;
-    return entry.set_password(password).map_err(|e| e.to_string());
+    secrets::set(KEYRING_SERVICE, jid, password).map_err(|e| e.to_string())
 }
 
 fn delete_keyring_password(jid: &str) -> Result<(), String>
 {
-    let entry = password_entry(jid).map_err(|e| e.to_string())?;
-    match entry.delete_credential() {
-        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+    match secrets::delete(KEYRING_SERVICE, jid) {
+        Ok(()) | Err(secrets::Error::NoEntry) => Ok(()),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -704,23 +621,12 @@ mod tests
     }
 
     #[test]
-    fn keyring_initialization_recovers_after_an_unavailable_backend()
-    {
-        let state = Mutex::new(false);
-        let mut attempts = 0;
-        assert!(initialize_keyring(&state, || { attempts += 1; Err("backend unavailable".into()) }).is_err());
-        initialize_keyring(&state, || { attempts += 1; Ok(()) }).unwrap();
-        initialize_keyring(&state, || { attempts += 1; panic!("registered backend must be reused") }).unwrap();
-        assert_eq!(attempts, 2);
-    }
-
-    #[test]
     fn saved_password_loading_distinguishes_absence_from_keyring_failure()
     {
         let jid = "locked-read@example";
         assert!(load_password(jid).unwrap().is_none());
         save_password(jid, "test secret").unwrap();
-        fail_next_password_operation(jid, keyring_core::Error::NoStorageAccess(Box::new(io::Error::other("locked"))));
+        fail_next_password_operation(jid, "locked");
         assert!(load_password(jid).is_err());
         assert_eq!(load_password(jid).unwrap().as_deref(), Some("test secret"));
     }
@@ -731,7 +637,7 @@ mod tests
         let jid = "removal@example";
         assert!(delete_password(jid).is_ok());
         save_password(jid, "test secret").unwrap();
-        fail_next_password_operation(jid, keyring_core::Error::NoStorageAccess(Box::new(io::Error::new(io::ErrorKind::PermissionDenied, "locked"))));
+        fail_next_password_operation(jid, "locked");
         assert!(delete_password(jid).is_err());
         assert_eq!(load_password(jid).unwrap().as_deref(), Some("test secret"));
         delete_password(jid).unwrap();
@@ -746,7 +652,7 @@ mod tests
         cfg.jid = Some(jid.into());
         cfg.drafts.insert("room@example".into(), "unsent".into());
         save_password(jid, "secret").unwrap();
-        fail_next_password_operation(jid, keyring_core::Error::PlatformFailure(Box::new(io::Error::other("unavailable"))));
+        fail_next_password_operation(jid, "unavailable");
         assert!(remove_auto_login(&mut cfg).is_err());
         let mut reopened = load();
         assert!(reopened.jid.is_none());
@@ -767,7 +673,7 @@ mod tests
         cfg.jid = Some("current@example".into());
         cfg.pending_credential_removals = vec!["locked@example".into(), "ready@example".into()];
         for jid in ["current@example", "locked@example", "ready@example"] { save_password(jid, "secret").unwrap(); }
-        fail_next_password_operation("locked@example", keyring_core::Error::NoStorageAccess(Box::new(io::Error::other("locked"))));
+        fail_next_password_operation("locked@example", "locked");
         assert!(retry_credential_removals(&mut cfg).is_err());
         assert_eq!(cfg.jid.as_deref(), Some("current@example"));
         assert_eq!(load().pending_credential_removals, ["locked@example"]);
@@ -808,7 +714,7 @@ mod tests
         cfg.pending_credential_removals.push(jid.into());
         save(&cfg).unwrap();
         save_password(jid, "old").unwrap();
-        fail_next_password_operation(jid, keyring_core::Error::NoStorageAccess(Box::new(io::Error::other("locked"))));
+        fail_next_password_operation(jid, "locked");
         assert!(remember_login(&mut cfg, jid, Some("new")).is_err());
         assert_eq!(load_password(jid).unwrap().as_deref(), Some("old"));
         assert_eq!(load().pending_credential_removals, [jid]);
@@ -828,7 +734,7 @@ mod tests
         cfg.jid = Some(jid.into());
         save(&cfg).unwrap();
         save_password(jid, "old").unwrap();
-        fail_next_password_operation(jid, keyring_core::Error::NoStorageAccess(Box::new(io::Error::other("locked"))));
+        fail_next_password_operation(jid, "locked");
         assert!(remember_login(&mut cfg, jid, Some("new")).is_err());
         assert!(cfg.jid.is_none());
         assert!(load().jid.is_none());
