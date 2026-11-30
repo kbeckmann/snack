@@ -440,7 +440,7 @@ struct Progress {
     complete: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub enum Easing {
     #[default]
     Linear,
@@ -475,6 +475,18 @@ pub enum Easing {
     EaseOutBounce,
     EaseInOutBounce,
     Custom(fn(f32) -> f32),
+}
+
+// Snack local change: compare custom easing functions with
+// `std::ptr::fn_addr_eq` instead of a derived `==` on function pointers,
+// which current Rust warns about. The result is the same.
+impl PartialEq for Easing {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Easing::Custom(a), Easing::Custom(b)) => std::ptr::fn_addr_eq(*a, *b),
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
+    }
 }
 
 impl Easing {

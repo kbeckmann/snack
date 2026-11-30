@@ -199,7 +199,7 @@ impl Clipboard {
                         event.property,
                         Atom::from(AtomEnum::ANY),
                         buff.len() as u32,
-                        ::std::u32::MAX, // FIXME reasonable buffer size
+                        u32::MAX, // FIXME reasonable buffer size
                     )
                     .map_err(Into::into)
                     .and_then(|cookie| cookie.reply())?;

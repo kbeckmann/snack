@@ -4,7 +4,6 @@ use serde::de::IntoDeserializer;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::error;
-use std::f64;
 use std::fmt::{self, Display};
 use std::iter;
 use std::str;
