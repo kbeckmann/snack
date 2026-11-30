@@ -79,6 +79,9 @@ split-debuginfo = "packed"
 [patch.crates-io]
 iced_winit = { path = "vendor/iced_winit" }
 iced_graphics = { path = "vendor/iced_graphics" }
+# Carry fixes backported from iced's development branch; see vendor/README.md.
+iced_runtime = { path = "vendor/iced_runtime" }
+iced_wgpu = { path = "vendor/iced_wgpu" }
 # Small crates inside iced, vendored unmodified; see vendor/README.md.
 lilt = { path = "vendor/lilt" }
 cryoglyph = { path = "vendor/cryoglyph" }
