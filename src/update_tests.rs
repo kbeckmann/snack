@@ -11478,3 +11478,90 @@ fn only_the_current_saved_password_unlock_can_restore_the_login() {
     assert_eq!(s.pending_save_password.as_deref(), Some("secret"));
     assert!(s.saved_login_unlock.is_none());
 }
+
+#[test]
+fn long_unbroken_words_wrap_inside_the_transcript_and_composer() {
+    use iced::advanced::widget::operation::{Operation, Focusable};
+    #[derive(Default)]
+    struct Editors { body: Option<iced::Rectangle>, composer: Option<iced::Rectangle> }
+    impl Operation for Editors {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) { operate(self); }
+        fn focusable(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle, _state: &mut dyn Focusable) {
+            if id == Some(&iced::widget::Id::new(MESSAGE_INPUT_ID)) { self.composer = Some(bounds); } else { self.body = Some(bounds); }
+        }
+    }
+    // A short sentence followed by a URL far wider than the pane, as when
+    // sharing a commit link with a long anchor.
+    let url = format!("https://example.org/project/commit/{}#diff-{}", "a1b2c3d4".repeat(5), "0123456789abcdef".repeat(4));
+    let body = format!("a little code {url} :)");
+    let mut s = state();
+    // Enough earlier messages that the transcript scrolls and shows its scrollbar.
+    let mut bodies = vec!["earlier message"; 60];
+    bodies.push(&body);
+    s.chats[0] = chat("alice@example", &bodies);
+    s.body_editors.clear();
+    s.sync_body_editors();
+    s.message_input = text_editor::Content::with_text(&url);
+    let editors_at = |width: f32| {
+        let mut widget = crate::ui::chat::view(&s);
+        let mut tree = Tree::new(&widget);
+        let r = renderer();
+        let size = iced::Size::new(width, 600.0);
+        let node = widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
+        let mut editors = Editors::default();
+        widget.as_widget_mut().operate(&mut tree, Layout::new(&node), &r, &mut editors);
+        (editors.body.expect("message body"), editors.composer.expect("composer"))
+    };
+    let (narrow_body, narrow_composer) = editors_at(400.0);
+    let (wide_body, wide_composer) = editors_at(800.0);
+    // Even the wide pane cannot fit the URL on one line, so word wrapping
+    // alone would leave it overflowing at the same height in both panes.
+    // Breaking it inside the word makes the narrow pane need more lines.
+    // At 400px the ~135-character URL alone needs several body lines.
+    assert!(narrow_body.height >= 5.0 * 18.0, "body did not wrap the URL: {narrow_body:?}");
+    assert!(narrow_body.height > wide_body.height, "body did not wrap the URL: {narrow_body:?} vs {wide_body:?}");
+    assert!(narrow_composer.height > wide_composer.height, "composer did not wrap the URL: {narrow_composer:?} vs {wide_composer:?}");
+    assert!(narrow_composer.x + narrow_composer.width <= 400.0);
+    // Message text keeps clear of the 10px transcript scrollbar and its gap.
+    assert!(narrow_body.x + narrow_body.width <= 400.0 - 18.0, "body runs under the scrollbar: {narrow_body:?}");
+}
+
+#[test]
+fn composer_wraps_long_urls_and_stops_growing_at_its_max_height() {
+    use iced::advanced::widget::operation::{Operation, Focusable};
+    #[derive(Default)]
+    struct Composer(Option<iced::Rectangle>);
+    impl Operation for Composer {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) { operate(self); }
+        fn focusable(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle, _state: &mut dyn Focusable) {
+            if id == Some(&iced::widget::Id::new(MESSAGE_INPUT_ID)) { self.0 = Some(bounds); }
+        }
+    }
+    let mut s = state();
+    s.chats[0] = chat("alice@example", &["hi"]);
+    let composer_with = |s: &mut Snack, input: &str| {
+        s.message_input = text_editor::Content::with_text(input);
+        let mut widget = crate::ui::chat::view(s);
+        let mut tree = Tree::new(&widget);
+        let r = renderer();
+        let size = iced::Size::new(400.0, 600.0);
+        let node = widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
+        let mut found = Composer::default();
+        widget.as_widget_mut().operate(&mut tree, Layout::new(&node), &r, &mut found);
+        found.0.expect("composer")
+    };
+    let url = format!("https://example.org/project/commit/{}#diff-{}", "a1b2c3d4".repeat(5), "0123456789abcdef".repeat(4));
+    let one_line = composer_with(&mut s, "hello");
+    let with_url = composer_with(&mut s, &url);
+    let with_text_and_url = composer_with(&mut s, &format!("look at this {url} please"));
+    let huge = composer_with(&mut s, &url.repeat(10));
+    for (what, b) in [("short", one_line), ("url", with_url), ("text+url", with_text_and_url), ("huge", huge)] {
+        assert!(b.x >= 0.0 && b.x + b.width <= 400.0, "{what} composer overflows the pane: {b:?}");
+    }
+    // The URL is far wider than the pane, so it must take several lines.
+    assert!(with_url.height >= one_line.height + 2.0 * 14.0, "URL did not wrap: {with_url:?} vs {one_line:?}");
+    assert!(with_text_and_url.height >= with_url.height, "text around the URL lost lines: {with_text_and_url:?}");
+    // A paste longer than the editor can show caps at its max height and scrolls.
+    assert!(huge.height <= 160.0 + 0.5, "composer grew past its max height: {huge:?}");
+    assert!(huge.height > with_url.height, "huge paste should fill the max height: {huge:?}");
+}
