@@ -2136,6 +2136,9 @@ impl Snack
         for content in self.body_editors.values_mut()
         {
             let mut cursor = content.cursor();
+            // Runs on every composer keystroke; only rows with a selection
+            // need the (relatively costly) motion below.
+            if cursor.selection.is_none() { continue; }
             cursor.selection = None;
             // move_to with selection=None leaves Iced's old selection intact.
             // A motion clears it; then restore the original caret position.
@@ -2301,7 +2304,8 @@ impl Snack
             return;
         };
 
-        let mut present: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        // Runs after every update: size it once instead of rehashing as it grows.
+        let mut present: std::collections::HashSet<i64> = std::collections::HashSet::with_capacity(b.messages().len());
         let mut to_insert: Vec<(i64, String)> = Vec::new();
         for m in b.messages()
         {
