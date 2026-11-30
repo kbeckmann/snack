@@ -14,6 +14,7 @@ mod platform;
 mod message;
 mod room;
 mod storage;
+mod text;
 mod subscription;
 mod ui;
 mod update;

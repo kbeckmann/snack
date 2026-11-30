@@ -72,12 +72,12 @@ pub fn mentions(body: &str, nick: &str) -> bool
         return false;
     }
 
-    use caseless::Caseless;
     use unicode_normalization::UnicodeNormalization;
+    use crate::text::case_fold::fold_all;
     // Canonical caseless matching is NFD(casefold(NFD(text))). These keys
     // are only for mentions; never rewrite displayed text or protocol JIDs.
     let key = |text: &str| if text.is_ascii() { text.to_ascii_lowercase() }
-        else { text.chars().nfd().default_case_fold().nfd().collect::<String>() };
+        else { fold_all(text.chars().nfd()).nfd().collect::<String>() };
     let body_folded = key(body);
     let nick_folded = key(nick);
 
