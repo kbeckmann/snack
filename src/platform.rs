@@ -7,6 +7,7 @@ use std::process::{ Command, Stdio };
 /// macOS `~/Library/{Application Support,Caches}/org.snack.snack`, the XDG
 /// base directories on Linux and other Unix systems, and
 /// `%APPDATA%`/`%LOCALAPPDATA%` `\snack\snack\{config,data,cache}` on Windows.
+#[cfg_attr(test, allow(dead_code))]
 pub struct Dirs { pub config: PathBuf, pub data: PathBuf, pub cache: PathBuf }
 
 pub fn dirs() -> Option<Dirs> {
