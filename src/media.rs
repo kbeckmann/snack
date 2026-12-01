@@ -8,7 +8,7 @@
 //! message as a small thumbnail; clicking it opens a full-window viewer.
 use std::path::{ Path, PathBuf };
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{ Duration, SystemTime };
 
 
 /// The decoded frames of an animated image.
@@ -61,6 +61,12 @@ pub const THUMB_W: f32 = 240.;
 pub const THUMB_H: f32 = 180.;
 /// Downloads running at once.
 pub const PARALLEL: usize = 3;
+/// The cache keeps images used in the last 30 days, at most 500 MB of them.
+/// Anyone in a room can post image links, so it must not grow without limit.
+pub const CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+pub const CACHE_MAX_BYTES: u64 = 500 * 1024 * 1024;
+/// A `.part` file older than this is left over from an interrupted download.
+const STALE_PART: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, Clone)]
 pub enum Preview {
@@ -146,7 +152,10 @@ pub async fn fetch(url: &str, dir: &Path) -> Result<Preview, String> {
     let name = cache_name(url);
     for ext in ["png", "jpg", "gif", "webp", "bmp"] {
         let path = dir.join(format!("{name}.{ext}"));
-        if path.exists() && let Some(preview) = ready(path).await { return Ok(preview); }
+        if path.exists() {
+            touch(&path);
+            if let Some(preview) = ready(path).await { return Ok(preview); }
+        }
     }
 
     // Ask first, so pages and large files are never downloaded.
@@ -171,6 +180,7 @@ pub async fn fetch(url: &str, dir: &Path) -> Result<Preview, String> {
         std::fs::write(&temp, &bytes).map_err(|e| e.to_string())?;
         if dimensions(&temp).is_none() { let _ = std::fs::remove_file(&temp); return Ok(false); }
         std::fs::rename(&temp, &target).map_err(|e| e.to_string())?;
+        if let Some(dir) = target.parent() { prune(dir, CACHE_MAX_BYTES, CACHE_MAX_AGE, SystemTime::now()); }
         Ok(true)
     }).await.map_err(|e| e.to_string())??;
     if !valid { return Ok(Preview::None); }
@@ -191,8 +201,60 @@ pub fn cache_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
+/// Marks a cached image as used now, so pruning keeps it.
+fn touch(path: &Path) {
+    let _ = std::fs::File::options().append(true).open(path).and_then(|file| file.set_modified(SystemTime::now()));
+}
+
+/// Keeps the image cache bounded: deletes leftover `.part` files, images not
+/// used within `max_age`, then the least recently used until the rest fit in
+/// `max_bytes`. An image's files (original, thumbnail, upright copy) share
+/// the name up to the first dot and are deleted together.
+pub fn prune(dir: &Path, max_bytes: u64, max_age: Duration, now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return; };
+    let age = |time: SystemTime| now.duration_since(time).unwrap_or_default();
+    // name prefix -> (bytes, last used, files)
+    let mut images: std::collections::HashMap<String, (u64, SystemTime, Vec<PathBuf>)> = Default::default();
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue; };
+        if !meta.is_file() { continue; }
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let modified = meta.modified().unwrap_or(now);
+        if name.ends_with(".part") {
+            if age(modified) > STALE_PART { let _ = std::fs::remove_file(&path); }
+            continue;
+        }
+        let key = name.split('.').next().unwrap_or_default().to_owned();
+        let image = images.entry(key).or_insert((0, SystemTime::UNIX_EPOCH, Vec::new()));
+        image.0 += meta.len();
+        image.1 = image.1.max(modified);
+        image.2.push(path);
+    }
+    let mut images: Vec<_> = images.into_values().collect();
+    // Newest first; drop from the end.
+    images.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut total: u64 = images.iter().map(|image| image.0).sum();
+    let mut removed = 0;
+    while let Some(oldest) = images.last() {
+        if age(oldest.1) <= max_age && total <= max_bytes { break; }
+        let (bytes, _, files) = images.pop().unwrap();
+        for file in files { let _ = std::fs::remove_file(file); }
+        total -= bytes;
+        removed += 1;
+    }
+    if removed > 0 { log::info!("Image cache: removed {removed} images, {} MB left", total / (1024 * 1024)); }
+}
+
 /// Check one link and fetch its preview, at most `PARALLEL` at a time.
 pub async fn preview(url: String) -> Preview {
+    // Clean up once per run, off the GUI thread.
+    static PRUNED: std::sync::Once = std::sync::Once::new();
+    PRUNED.call_once(|| {
+        if let Some(dir) = cache_dir() {
+            tokio::task::spawn_blocking(move || prune(&dir, CACHE_MAX_BYTES, CACHE_MAX_AGE, SystemTime::now()));
+        }
+    });
     static LIMIT: std::sync::OnceLock<Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
     let limit = LIMIT.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(PARALLEL))).clone();
     let _permit = limit.acquire_owned().await;
@@ -276,6 +338,36 @@ mod tests {
             }
         });
         addr
+    }
+
+    #[test]
+    fn the_cache_drops_old_images_then_the_least_recently_used() {
+        let dir = temp_dir("prune");
+        let now = SystemTime::now();
+        let day = Duration::from_secs(24 * 60 * 60);
+        let put = |name: &str, bytes: usize, ago: Duration| {
+            let path = dir.join(name);
+            std::fs::write(&path, vec![0u8; bytes]).unwrap();
+            std::fs::File::options().append(true).open(&path).unwrap().set_modified(now - ago).unwrap();
+        };
+        put("old.png", 10, 40 * day);
+        put("old.thumb.png", 10, 40 * day);
+        put("a.png", 300, 3 * day);
+        put("a.thumb.png", 50, 3 * day);
+        put("b.jpg", 300, 2 * day);
+        // The thumbnail was made today, so b counts as used today.
+        put("b.thumb.png", 50, Duration::ZERO);
+        put("c.png", 300, day);
+        put("c.png.part", 5, Duration::ZERO);
+        put("d.png.part", 5, day);
+        prune(&dir, 800, 30 * day, now);
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        // old: too old. a: least recently used, over 800 bytes with it.
+        // d's .part is stale; c's may still be downloading.
+        assert_eq!(left, ["b.jpg", "b.thumb.png", "c.png", "c.png.part"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
