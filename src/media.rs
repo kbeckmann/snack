@@ -148,15 +148,22 @@ fn dimensions(path: &Path) -> Option<(u32, u32)> {
     (w > 0 && h > 0 && (w as u64) * (h as u64) <= MAX_PIXELS).then_some((w, h))
 }
 
-pub async fn fetch(url: &str, dir: &Path) -> Result<Preview, String> {
+/// The cached preview for a link, if its image was downloaded before.
+async fn cached(url: &str, dir: &Path) -> Option<Preview> {
     let name = cache_name(url);
     for ext in ["png", "jpg", "gif", "webp", "bmp"] {
         let path = dir.join(format!("{name}.{ext}"));
         if path.exists() {
             touch(&path);
-            if let Some(preview) = ready(path).await { return Ok(preview); }
+            if let Some(preview) = ready(path).await { return Some(preview); }
         }
     }
+    None
+}
+
+pub async fn fetch(url: &str, dir: &Path) -> Result<Preview, String> {
+    let name = cache_name(url);
+    if let Some(preview) = cached(url, dir).await { return Ok(preview); }
 
     // Ask first, so pages and large files are never downloaded.
     let head = crate::http::head(url).await?;
@@ -246,7 +253,8 @@ pub fn prune(dir: &Path, max_bytes: u64, max_age: Duration, now: SystemTime) {
     if removed > 0 { log::info!("Image cache: removed {removed} images, {} MB left", total / (1024 * 1024)); }
 }
 
-/// Check one link and fetch its preview, at most `PARALLEL` at a time.
+/// A link's preview: from the cache at once, else downloaded, at most
+/// `PARALLEL` downloads at a time.
 pub async fn preview(url: String) -> Preview {
     // Clean up once per run, off the GUI thread.
     static PRUNED: std::sync::Once = std::sync::Once::new();
@@ -255,10 +263,13 @@ pub async fn preview(url: String) -> Preview {
             tokio::task::spawn_blocking(move || prune(&dir, CACHE_MAX_BYTES, CACHE_MAX_AGE, SystemTime::now()));
         }
     });
+    let Some(dir) = cache_dir() else { return Preview::None; };
+    // A cached image never waits behind downloads.
+    if let Some(preview) = cached(&url, &dir).await { return preview; }
     static LIMIT: std::sync::OnceLock<Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
     let limit = LIMIT.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(PARALLEL))).clone();
     let _permit = limit.acquire_owned().await;
-    let Some(dir) = cache_dir() else { return Preview::None; };
+    // Checks the cache again: another link may have fetched it meanwhile.
     match fetch(&url, &dir).await {
         Ok(preview) => preview,
         Err(error) => { log::debug!("No preview for {url}: {error}"); Preview::None }
