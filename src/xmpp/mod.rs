@@ -8,6 +8,9 @@ use std::time::Duration;
 const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 /// Upper bound on the exponential backoff between reconnect attempts.
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// Backoff cap while auto-login waits for the network. Failed attempts are
+/// cheap offline, and the user is looking at the connecting screen.
+const MAX_SETUP_BACKOFF: Duration = Duration::from_secs(10);
 /// How often to send a keep-alive ping on an established session. This is what
 /// surfaces a silently half-open socket, where reads would otherwise block
 /// forever and never report the drop.
@@ -314,11 +317,6 @@ fn is_auth_failure(e: &::xmpp::XmppError) -> bool
     matches!(e, ::xmpp::XmppError::Auth(_) | ::xmpp::XmppError::NoSaslMechanism)
 }
 
-/// Network-level failures that may clear on their own (no DNS or route yet).
-fn is_transient(e: &::xmpp::XmppError) -> bool
-{
-    matches!(e, ::xmpp::XmppError::Io(_) | ::xmpp::XmppError::Timeout(_) | ::xmpp::XmppError::Disconnected)
-}
 
 /// Outcome of waiting out the reconnect backoff while draining commands that
 /// can't be delivered.
@@ -916,12 +914,11 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
                         }
                         Err(e) =>
                         {
-                            // A failed first connect drops to the login screen, except
-                            // transient failures of auto-login, which retry until the
-                            // network is up or the user cancels. Auth failures are
-                            // never retried, even mid-session.
-                            let retry_first = retry_setup && is_transient(&e);
-                            if (!established && !retry_first) || is_auth_failure(&e)
+                            // A failed manual login drops to the login screen. Auto-login
+                            // retries like a reconnect until the network is up or the
+                            // user cancels: while it comes up, failures take many forms.
+                            // Auth failures are never retried, even mid-session.
+                            if (!established && !retry_setup) || is_auth_failure(&e)
                             {
                                 let _ = bridge_tx.send(XmppEvent::Disconnected(e.to_string())).await;
                                 return;
@@ -946,7 +943,7 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
                         _ = bridge_tx.closed() => return,
                         _ = tokio::time::sleep(backoff) =>
                         {
-                            backoff = (backoff * 2).min(MAX_BACKOFF);
+                            backoff = (backoff * 2).min(if established { MAX_BACKOFF } else { MAX_SETUP_BACKOFF });
                         }
                         wait = drain_until_signal(&mut cmd_rx) =>
                         {
