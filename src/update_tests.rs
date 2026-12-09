@@ -518,7 +518,7 @@ fn stale_sidebar_callbacks_cannot_act_on_a_new_account() {
         s.connected_jid = Some("old@example/device".into());
         s.saved_config.jid = Some("old@example/device".into());
         s.saved_config.draft_account = Some("old@example".into());
-        let (tx, channel) = xmpp::new_command_channel("old@example/device".into(), "test old secret".into());
+        let (tx, channel) = xmpp::new_command_channel("old@example/device".into(), "test old secret".into(), false);
         s.xmpp_cmd_tx = Some(tx);
         s.xmpp_cmd_rx = Some(channel);
         let queued = sidebar_clicks(&s, label);
@@ -623,7 +623,7 @@ fn sidebar_disconnect_press_cannot_finish_in_a_new_login_session() {
         let mut s = state();
         s.state = AppState::Connected;
         s.connected_jid = Some("me@example/device".into());
-        let (tx, channel) = xmpp::new_command_channel("me@example/device".into(), "test secret".into());
+        let (tx, channel) = xmpp::new_command_channel("me@example/device".into(), "test secret".into(), false);
         s.xmpp_cmd_tx = Some(tx);
         s.xmpp_cmd_rx = Some(channel);
         let r = renderer();
@@ -646,7 +646,7 @@ fn sidebar_disconnect_press_cannot_finish_in_a_new_login_session() {
         }
         if new_session {
             // Same profile, but a fresh authenticated command channel.
-            let (tx, channel) = xmpp::new_command_channel("me@example/device".into(), "test secret".into());
+            let (tx, channel) = xmpp::new_command_channel("me@example/device".into(), "test secret".into(), false);
             s.xmpp_cmd_tx = Some(tx);
             s.xmpp_cmd_rx = Some(channel);
         }
@@ -679,7 +679,7 @@ fn current_sidebar_account_actions_keep_their_normal_effects() {
         s.saved_config.jid = Some("me@example/device".into());
         s.remember_me = true;
         storage::save_password("me@example/device", "test stored secret").unwrap();
-        let (tx, channel) = xmpp::new_command_channel("me@example/device".into(), "test stored secret".into());
+        let (tx, channel) = xmpp::new_command_channel("me@example/device".into(), "test stored secret".into(), false);
         s.xmpp_cmd_tx = Some(tx);
         s.xmpp_cmd_rx = Some(channel);
         let events = sidebar_clicks(&s, if forget { "Remove auto-login" } else { "Disconnect" });
@@ -1380,12 +1380,12 @@ fn navigation_requires_the_current_connection_even_for_the_same_profile() {
     s.state = AppState::Connected;
     s.connected_jid = Some("same@example/device".into());
     s.chats.push(chat("bob@example", &[]));
-    let (tx, channel) = xmpp::new_command_channel("same@example/device".into(), "test secret".into());
+    let (tx, channel) = xmpp::new_command_channel("same@example/device".into(), "test secret".into(), false);
     s.xmpp_cmd_tx = Some(tx);
     s.xmpp_cmd_rx = Some(channel);
     let key = iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowDown);
     let queued = contextual_shortcut(&s, key.clone(), iced::keyboard::Modifiers::ALT);
-    let (tx, channel) = xmpp::new_command_channel("same@example/device".into(), "test secret".into());
+    let (tx, channel) = xmpp::new_command_channel("same@example/device".into(), "test secret".into(), false);
     s.xmpp_cmd_tx = Some(tx);
     s.xmpp_cmd_rx = Some(channel);
     assert_eq!(s.update(queued).units(), 0);
@@ -2344,13 +2344,13 @@ fn room_retry_requires_the_same_connection_even_for_the_same_profile() {
     let mut s = state();
     s.state = AppState::Connected;
     s.connected_jid = Some("same@example/device".into());
-    let (tx, channel) = xmpp::new_command_channel("same@example/device".into(), "test secret".into());
+    let (tx, channel) = xmpp::new_command_channel("same@example/device".into(), "test secret".into(), false);
     s.xmpp_cmd_tx = Some(tx);
     s.xmpp_cmd_rx = Some(channel);
     s.room_connections.insert("room@example".into(), RoomConnection::Failed("test failure".into()));
     let queued = app_clicks(&s, "Retry join");
     assert!(!queued.is_empty());
-    let (tx, channel) = xmpp::new_command_channel("same@example/device".into(), "test secret".into());
+    let (tx, channel) = xmpp::new_command_channel("same@example/device".into(), "test secret".into(), false);
     s.xmpp_cmd_tx = Some(tx.clone());
     s.xmpp_cmd_rx = Some(channel);
     let capacity = tx.capacity();
@@ -3634,8 +3634,8 @@ fn events_from_replaced_workers_cannot_mutate_the_current_account() {
         let mut s = state();
         s.state = AppState::Connected;
         s.connected_jid = Some("me@example/resource".into());
-        let (_old_tx, old_channel) = xmpp::new_command_channel(old_jid.into(), "secret".into());
-        let (tx, current_channel) = xmpp::new_command_channel("me@example/resource".into(), "secret".into());
+        let (_old_tx, old_channel) = xmpp::new_command_channel(old_jid.into(), "secret".into(), false);
+        let (tx, current_channel) = xmpp::new_command_channel("me@example/resource".into(), "secret".into(), false);
         s.xmpp_cmd_tx = Some(tx);
         s.xmpp_cmd_rx = Some(current_channel.clone());
         let h = History::open_in_memory();
@@ -3668,7 +3668,7 @@ fn completed_logout_ignores_obsolete_worker_events() {
     let mut s = state();
     s.state = AppState::Connected;
     s.connected_jid = Some("me@example/resource".into());
-    let (tx, channel) = xmpp::new_command_channel("me@example/resource".into(), "secret".into());
+    let (tx, channel) = xmpp::new_command_channel("me@example/resource".into(), "secret".into(), false);
     s.xmpp_cmd_tx = Some(tx);
     s.xmpp_cmd_rx = Some(channel.clone());
     let _ = s.update(Message::Disconnect);
@@ -6524,7 +6524,7 @@ fn window_close_waits_for_the_active_worker_before_issuing_an_os_close() {
     s.saved_config.draft_account = Some("me@example".into());
     s.message_input = text_editor::Content::with_text("private draft");
     s.history = Some(History::open_in_memory());
-    let (tx, channel) = xmpp::new_command_channel("me@example/device".into(), "test secret".into());
+    let (tx, channel) = xmpp::new_command_channel("me@example/device".into(), "test secret".into(), false);
     s.xmpp_cmd_tx = Some(tx);
     s.xmpp_cmd_rx = Some(channel);
     let window = iced::window::Id::unique();
@@ -6544,7 +6544,7 @@ fn shutdown_state() -> (Snack, xmpp::CommandChannel) {
     s.chats[0].messages.clear();
     s.body_editors.clear();
     s.history = Some(storage::open_history("me@example", Some("me@example")).unwrap());
-    let (tx, channel) = xmpp::new_command_channel("me@example/device".into(), "test secret".into());
+    let (tx, channel) = xmpp::new_command_channel("me@example/device".into(), "test secret".into(), false);
     s.xmpp_cmd_tx = Some(tx);
     s.xmpp_cmd_rx = Some(channel.clone());
     (s, channel)
@@ -6574,7 +6574,7 @@ fn window_shutdown_drains_messages_and_blocks_edits_until_os_close() {
     let _ = s.update(Message::InputAction(text_editor::Action::Edit(text_editor::Edit::Insert('x'))));
     assert_eq!(s.message_input.text(), "private draft");
     assert_eq!(s.state, AppState::Connected);
-    let (_, foreign) = xmpp::new_command_channel("other@example".into(), "secret".into());
+    let (_, foreign) = xmpp::new_command_channel("other@example".into(), "secret".into(), false);
     assert_eq!(s.update(Message::ScopedXmppEvent { channel: foreign, event: xmpp::XmppEvent::Stopped }).units(), 0);
     let _ = s.update(late_shutdown_message(&channel));
     assert_eq!(s.history.as_ref().unwrap().load_tail("alice@example", 10).unwrap()[0].body, "arrived during close");
@@ -7142,6 +7142,20 @@ fn failed_auto_login_preserves_remembered_credentials() {
     assert_eq!(s.connect_error.as_deref(), Some("network unavailable"));
     assert!(!s.auto_login_attempt);
     assert!(s.state == AppState::Login);
+}
+
+#[test]
+fn auto_login_waits_on_connecting_screen_while_network_is_down() {
+    let mut s = state();
+    s.state = AppState::Connecting;
+    s.auto_login_attempt = true;
+    let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::SetupRetrying("I/O error: no DNS".into())));
+    assert!(s.state == AppState::Connecting);
+    assert!(s.auto_login_attempt);
+    assert_eq!(s.connect_error.as_deref(), Some("Waiting for network: I/O error: no DNS"));
+    let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::Connected));
+    assert!(s.state == AppState::Connected);
+    assert!(s.connect_error.is_none());
 }
 
 #[test]

@@ -2661,7 +2661,7 @@ impl Snack
                 self.saved_login_error = None;
                 self.pending_save_password = Some(password.clone());
 
-                let (cmd_tx, cmd_rx) = xmpp::new_command_channel(jid, password);
+                let (cmd_tx, cmd_rx) = xmpp::new_command_channel(jid, password, self.auto_login_attempt);
                 self.xmpp_pending_commands.clear();
                 self.outbox_in_flight.clear();
                 self.outbox_replay_pending.clear();
@@ -2774,6 +2774,7 @@ impl Snack
                         self.password_input.clear();
                         self.state = AppState::Connected;
                         self.auto_login_attempt = false;
+                        self.connect_error = None;
 
                         // Any MAM query that was outstanding when the link dropped
                         // will never complete; clear the in-flight flags so paging
@@ -2806,6 +2807,15 @@ impl Snack
                         self.request_outbox_replay(None);
 
                         return focus_join_input();
+                    }
+                    xmpp::XmppEvent::SetupRetrying(reason) =>
+                    {
+                        // Auto-login before the network is up: stay on the
+                        // connecting screen (with Cancel) and show why.
+                        if self.state == AppState::Connecting {
+                            self.connect_error = Some(format!("Waiting for network: {reason}"));
+                        }
+                        return Task::none();
                     }
                     xmpp::XmppEvent::Reconnecting =>
                     {

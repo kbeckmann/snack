@@ -123,6 +123,9 @@ struct ChannelInner
     rx: Option<tokio::sync::mpsc::Receiver<XmppCommand>>,
     jid: String,
     password: String,
+    /// Retry transient failures of the first connect (auto-login at boot,
+    /// before the network is up) instead of dropping to the login form.
+    retry_setup: bool,
     stop: tokio::sync::watch::Sender<bool>,
 }
 
@@ -160,11 +163,11 @@ impl std::hash::Hash for CommandChannel
     }
 }
 
-pub fn new_command_channel(jid: String, password: String) -> (tokio::sync::mpsc::Sender<XmppCommand>, CommandChannel)
+pub fn new_command_channel(jid: String, password: String, retry_setup: bool) -> (tokio::sync::mpsc::Sender<XmppCommand>, CommandChannel)
 {
     let (tx, rx) = tokio::sync::mpsc::channel(100);
     let (stop, _) = tokio::sync::watch::channel(false);
-    (tx, CommandChannel(Arc::new(Mutex::new(ChannelInner { rx: Some(rx), jid, password, stop }))))
+    (tx, CommandChannel(Arc::new(Mutex::new(ChannelInner { rx: Some(rx), jid, password, retry_setup, stop }))))
 }
 
 #[derive(Debug, Clone)]
@@ -180,6 +183,8 @@ pub enum XmppEvent
     Connected,
     /// An established session dropped; the worker is now retrying with backoff.
     Reconnecting,
+    /// The first connect failed transiently; the worker retries with backoff.
+    SetupRetrying(String),
     /// A dropped session was re-established. The UI re-joins its open rooms.
     Reconnected { generation: u64 },
     Disconnected(String),
@@ -307,6 +312,12 @@ enum SessionOutcome
 fn is_auth_failure(e: &::xmpp::XmppError) -> bool
 {
     matches!(e, ::xmpp::XmppError::Auth(_) | ::xmpp::XmppError::NoSaslMechanism)
+}
+
+/// Network-level failures that may clear on their own (no DNS or route yet).
+fn is_transient(e: &::xmpp::XmppError) -> bool
+{
+    matches!(e, ::xmpp::XmppError::Io(_) | ::xmpp::XmppError::Timeout(_) | ::xmpp::XmppError::Disconnected)
 }
 
 /// Outcome of waiting out the reconnect backoff while draining commands that
@@ -808,13 +819,13 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
 {
     stream::channel(100, async move |mut output|
     {
-        let (cmd_rx, jid, password, mut stop) =
+        let (cmd_rx, jid, password, retry_setup, mut stop) =
         {
             let mut inner = cmd.0.lock().unwrap();
             let rx = inner.rx.take();
             let jid = std::mem::take(&mut inner.jid);
             let password = std::mem::take(&mut inner.password);
-            (rx, jid, password, inner.stop.subscribe())
+            (rx, jid, password, inner.retry_setup, inner.stop.subscribe())
         };
 
         if *stop.borrow() {
@@ -905,22 +916,26 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
                         }
                         Err(e) =>
                         {
-                            // The initial connect failing (auth or transient) keeps the
-                            // old behavior of dropping to the login screen. Auth failures
-                            // are never retried, even mid-session.
-                            if !established || is_auth_failure(&e)
+                            // A failed first connect drops to the login screen, except
+                            // transient failures of auto-login, which retry until the
+                            // network is up or the user cancels. Auth failures are
+                            // never retried, even mid-session.
+                            let retry_first = retry_setup && is_transient(&e);
+                            if (!established && !retry_first) || is_auth_failure(&e)
                             {
                                 let _ = bridge_tx.send(XmppEvent::Disconnected(e.to_string())).await;
                                 return;
                             }
-                            // A transient connect failure while reconnecting: log the
-                            // reason (so an endless retry loop isn't silent — e.g. an
-                            // expired server TLS cert) and keep retrying with backoff.
-                            error!("Reconnect attempt failed (retrying): {}", e);
+                            // Log the reason so an endless retry loop isn't silent
+                            // (e.g. an expired server TLS cert).
+                            error!("Connect attempt failed (retrying): {}", e);
+                            if !established {
+                                if bridge_tx.send(XmppEvent::SetupRetrying(e.to_string())).await.is_err() { return; }
+                            }
                         }
                     }
 
-                    if bridge_tx.send(XmppEvent::Reconnecting).await.is_err() { return; }
+                    if established && bridge_tx.send(XmppEvent::Reconnecting).await.is_err() { return; }
 
                     // Wait out the backoff, but retry immediately if the user
                     // hits "Reconnect now", or stop if the UI logs out (which
@@ -1002,7 +1017,7 @@ mod tests
     #[tokio::test]
     async fn stop_signal_cancels_work_even_when_requested_before_subscription() {
         for before in [false, true] {
-            let (_tx, channel) = new_command_channel("me@example/device".into(), "test secret".into());
+            let (_tx, channel) = new_command_channel("me@example/device".into(), "test secret".into(), false);
             if before { channel.request_stop(); }
             let mut stopped = channel.0.lock().unwrap().stop.subscribe();
             let work = run_until_stopped(&mut stopped, std::future::pending::<()>());
@@ -1015,7 +1030,7 @@ mod tests
     #[tokio::test]
     async fn stopped_subscription_finishes_without_starting_connection_setup() {
         use iced::futures::StreamExt;
-        let (_tx, channel) = new_command_channel("invalid jid that must never connect".into(), "test secret".into());
+        let (_tx, channel) = new_command_channel("invalid jid that must never connect".into(), "test secret".into(), false);
         channel.request_stop();
         let events = connect(channel);
         tokio::pin!(events);
