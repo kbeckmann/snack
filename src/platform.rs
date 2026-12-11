@@ -1,6 +1,7 @@
 //! Small operating-system helpers: per-user directories and opening links.
 
 use std::path::PathBuf;
+#[cfg(not(windows))]
 use std::process::{ Command, Stdio };
 
 /// Snack's per-user directories, at the same places as before:
@@ -45,26 +46,47 @@ fn home() -> Option<PathBuf> {
 }
 
 /// The command that opens a link in the default browser, with its arguments.
+#[cfg(not(windows))]
 fn opener(url: &str) -> Vec<String> {
     #[cfg(target_os = "macos")]
     { vec!["open".into(), url.into()] }
-    // `start` would run the link through cmd.exe, which treats & and ^
-    // specially; the URL handler takes it as a single argument.
-    #[cfg(windows)]
-    { vec!["rundll32".into(), "url.dll,FileProtocolHandler".into(), url.into()] }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(target_os = "macos"))]
     { vec!["xdg-open".into(), url.into()] }
 }
 
-/// Opens a link without waiting for the browser.
+/// Whether `url` is a web link, the only kind Snack opens. Anything else
+/// could name a local file or program to the opener.
+fn is_web_link(url: &str) -> bool {
+    url.get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+        || url.get(..8).is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"))
+}
+
+/// Opens a web link without waiting for the browser.
 pub fn open_url(url: &str) -> Result<(), String> {
-    // A leading dash would be read as an option by the opener.
-    if url.starts_with('-') { return Err("not a link".into()); }
-    let command = opener(url);
-    let mut child = Command::new(&command[0]).args(&command[1..])
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-        .spawn().map_err(|error| format!("{}: {error}", command[0]))?;
-    // Reap it in the background so it does not linger as a zombie.
-    std::thread::Builder::new().name("snack-open".into()).spawn(move || { let _ = child.wait(); })
-        .map(|_| ()).map_err(|error| error.to_string())
+    if !is_web_link(url) { return Err("not a web link".into()); }
+    #[cfg(windows)]
+    { crate::windows_shell::open_url(url) }
+    #[cfg(not(windows))]
+    {
+        let command = opener(url);
+        let mut child = Command::new(&command[0]).args(&command[1..])
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .spawn().map_err(|error| format!("{}: {error}", command[0]))?;
+        // Reap it in the background so it does not linger as a zombie.
+        std::thread::Builder::new().name("snack-open".into()).spawn(move || { let _ = child.wait(); })
+            .map(|_| ()).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_web_link;
+
+    #[test]
+    fn only_web_links_are_opened() {
+        assert!(is_web_link("https://example.org/a?b=c") && is_web_link("HTTP://example.org"));
+        for url in ["-a", "file:///C:/Windows/System32/calc.exe", "C:\\x.exe", "javascript:alert(1)", "http:/x", "", "ms-settings:"] {
+            assert!(!is_web_link(url), "{url}");
+        }
+    }
 }

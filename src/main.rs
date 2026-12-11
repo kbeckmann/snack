@@ -22,6 +22,8 @@ mod ui;
 mod update;
 mod uuid;
 mod view;
+#[cfg(windows)]
+mod windows_shell;
 mod xmpp;
 
 pub use app::{
@@ -40,6 +42,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>>
     // A secondary launch only requests activation; it never loads user state.
     let Some(_instance) = instance::acquire()? else { return Ok(()); };
     hang_watch::start();
+    // Before the window opens, so its taskbar button carries Snack's app ID.
+    #[cfg(windows)]
+    windows_shell::start();
     application().run()?;
     Ok(())
 }

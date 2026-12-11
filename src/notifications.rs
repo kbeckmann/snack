@@ -119,7 +119,7 @@ fn deliver(notification: &Notification) -> Result<(), String> { macos::deliver(n
 fn deliver(notification: &Notification) -> Result<(), String> { freedesktop::deliver(notification) }
 
 #[cfg(all(windows, not(test)))]
-fn deliver(notification: &Notification) -> Result<(), String> { windows::deliver(notification) }
+fn deliver(notification: &Notification) -> Result<(), String> { crate::windows_shell::toast(&notification.summary, &notification.body) }
 
 #[cfg(all(not(unix), not(windows), not(test)))]
 fn deliver(_: &Notification) -> Result<(), String> { Err("desktop notifications are not supported here".into()) }
@@ -159,33 +159,6 @@ mod freedesktop
     {
         super::run(Command::new("notify-send").args(["--app-name=Snack", "--"]).arg(&notification.summary).arg(&notification.body))
             .map(|_| ())
-    }
-}
-
-// Windows: a toast through PowerShell's registered app identity. The text is
-// passed in environment variables, never in the script.
-#[allow(dead_code)]
-mod windows
-{
-    const SCRIPT: &str = "$m = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; \
-        $t = $m::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
-        $x = $t.GetElementsByTagName('text'); \
-        $null = $x.Item(0).AppendChild($t.CreateTextNode($env:SNACK_TITLE)); \
-        $null = $x.Item(1).AppendChild($t.CreateTextNode($env:SNACK_BODY)); \
-        $m::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($t))";
-
-    pub fn deliver(notification: &super::Notification) -> Result<(), String>
-    {
-        let mut command = std::process::Command::new("powershell");
-        command.args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-            .env("SNACK_TITLE", &notification.summary).env("SNACK_BODY", &notification.body);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        super::run(&mut command).map(|_| ())
     }
 }
 

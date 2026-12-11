@@ -30,6 +30,7 @@ Snack changes carry `+patched` versions (e.g. `iced_wgpu 0.14.0+patched`); see v
 - **Random numbers from ring.** Snack and libxmpp no longer use getrandom directly; ring's `SystemRandom` was already there for TLS.
 - **iced_winit 0.14.1.** Upstream now has our busy-loop fix; our other patches were replayed.
 - **Fixes backported from iced 0.15.** Dropped input after a closing overlay, CPU spin on GPU surface errors, stale redraws, a text editor crash, HDR surface formats, texture size limits. iced_runtime and iced_wgpu are vendored for this. Pull requests and upstream commits are listed in vendor/README.md.
+- **Windows toasts and links through WinRT.** Microsoft's `windows` 0.101 crate shows toasts under Snack's own app ID and opens links through the system launcher, in process. Windows builds only; it adds 13 Windows-only packages. wgpu still builds its own `windows` 0.58.
 - **`+patched` versions** mark vendored crates that differ from their release.
 - **Crate updates.** All crates on their newest compatible release at least two weeks old; libxmpp moved to quick-xml 0.41, so Linux builds one copy.
 
@@ -56,6 +57,7 @@ Snack changes carry `+patched` versions (e.g. `iced_wgpu 0.14.0+patched`); see v
 | unicode-properties | General categories for mention word boundaries (direct). |
 | webpki-roots | Mozilla's CA roots, so no OS trust store is needed. |
 | wgpu | GPU API (direct, to pick one backend per platform). |
+| windows | Windows only: Microsoft's bindings for toasts, the Start menu shortcut and app ID, and opening links (src/windows_shell.rs). |
 
 ## Options not taken
 
