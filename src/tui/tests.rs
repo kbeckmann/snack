@@ -505,3 +505,30 @@ fn clicking_an_image_fills_the_window() {
     assert!(view.viewing.is_none() && view.mark.is_none() && shows(&view, &state, "ROOMS"));
     std::fs::remove_file(&file).unwrap();
 }
+
+#[test]
+fn a_wrong_password_is_cleared_and_asked_for_again() {
+    use crate::xmpp::XmppEvent;
+    for wrong in [true, false] {
+        let mut state = Snack::test_state();
+        state.terminal = true;
+        let mut view = View::new(&state, (80, 24));
+        (state.jid_input, state.password_input) = ("me@example.org".into(), "secret".into());
+        // Connected from another field, e.g. with a click.
+        view.login_field = 2;
+        state.state = AppState::Connecting;
+        view.follow(&state);
+        if wrong { let _ = state.update(Message::XmppEvent(XmppEvent::PasswordRejected)); }
+        let _ = state.update(Message::XmppEvent(XmppEvent::Disconnected("the reason".into())));
+        view.follow(&state);
+        assert!(state.state == AppState::Login && shows(&view, &state, "the reason"));
+        assert_eq!(state.jid_input, "me@example.org");
+        if wrong {
+            type_text(&mut state, &mut view, "again");
+            assert_eq!(state.password_input, "again");
+        } else {
+            // A network problem says nothing about the password.
+            assert_eq!((state.password_input.as_str(), view.login_field), ("secret", 2));
+        }
+    }
+}

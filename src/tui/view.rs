@@ -25,6 +25,8 @@ pub struct View {
     pub scroll: usize,
     conversation: crate::uuid::Uuid,
     pub login_field: usize,
+    /// Whether a login was under way, to notice when it fails.
+    connecting: bool,
     /// The caret in the focused one-line field; the composer has its own.
     pub caret: usize,
     /// The highlighted message while browsing the transcript.
@@ -78,7 +80,7 @@ impl View {
     pub fn new(state: &Snack, (columns, rows): (u16, u16)) -> Self {
         Self {
             window: iced::window::Id::unique(), size: (columns.into(), rows.into()), scroll: 0, conversation: state.composer_id,
-            login_field: usize::from(!state.jid_input.is_empty()), caret: usize::MAX, mark: None, viewing: None, images: Default::default(), recalled: None, pressed: None, selected: None, clicked: None, clipboard: None, palette: None,
+            login_field: usize::from(!state.jid_input.is_empty()), connecting: false, caret: usize::MAX, mark: None, viewing: None, images: Default::default(), recalled: None, pressed: None, selected: None, clicked: None, clipboard: None, palette: None,
             prompted: None, notice: None, shown: Vec::new(), targets: Vec::new(), title: String::new(),
         }
     }
@@ -148,6 +150,12 @@ impl View {
             self.mark = None;
         }
         if self.mark.is_none() { self.viewing = None; }
+        // After a refused login, the password is what to type next.
+        let connecting = std::mem::replace(&mut self.connecting, state.state == AppState::Connecting);
+        if connecting && state.state == AppState::Login && state.password_input.is_empty() {
+            self.login_field = usize::from(!state.jid_input.is_empty());
+            self.caret = usize::MAX;
+        }
         // A failed close needs an answer; ask once for each attempt.
         let close = state.pending_close.filter(|close| !close.draining).map(|close| close.token);
         if close != self.prompted {

@@ -190,6 +190,8 @@ pub enum XmppEvent
     SetupRetrying(String),
     /// A dropped session was re-established. The UI re-joins its open rooms.
     Reconnected { generation: u64 },
+    /// The server refused the address or password. `Disconnected` follows.
+    PasswordRejected,
     Disconnected(String),
     RoomJoined { room: String, members: Vec<::xmpp::RoomMember>, own_nick: String },
     RoomPrivacy { room: String, privacy: ::xmpp::RoomPrivacy },
@@ -317,6 +319,13 @@ fn is_auth_failure(e: &::xmpp::XmppError) -> bool
     matches!(e, ::xmpp::XmppError::Auth(_) | ::xmpp::XmppError::NoSaslMechanism)
 }
 
+
+/// True when the server says that the address or password is wrong, and not
+/// e.g. that the account is disabled or the server cannot check it now.
+fn is_wrong_password(e: &::xmpp::XmppError) -> bool
+{
+    matches!(e, ::xmpp::XmppError::Auth(reply) if reply.contains("<not-authorized"))
+}
 
 /// Outcome of waiting out the reconnect backoff while draining commands that
 /// can't be delivered.
@@ -920,7 +929,15 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
                             // Auth failures are never retried, even mid-session.
                             if (!established && !retry_setup) || is_auth_failure(&e)
                             {
-                                let _ = bridge_tx.send(XmppEvent::Disconnected(e.to_string())).await;
+                                let mut reason = e.to_string();
+                                if is_wrong_password(&e)
+                                {
+                                    // The reply itself is XML.
+                                    log::info!("Login refused: {e}");
+                                    reason = "Wrong address or password.".into();
+                                    let _ = bridge_tx.send(XmppEvent::PasswordRejected).await;
+                                }
+                                let _ = bridge_tx.send(XmppEvent::Disconnected(reason)).await;
                                 return;
                             }
                             // Log the reason so an endless retry loop isn't silent
@@ -988,6 +1005,16 @@ pub(crate) async fn forward_message_for_test(event: ::xmpp::XmppEvent) -> XmppEv
 mod tests
 {
     use super::*;
+
+    #[test]
+    fn only_a_refused_login_is_a_wrong_password()
+    {
+        use ::xmpp::XmppError;
+        let failure = |condition: &str| XmppError::Auth(format!("<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><{condition}/></failure>"));
+        assert!(super::is_wrong_password(&failure("not-authorized")));
+        for other in [failure("temporary-auth-failure"), failure("account-disabled"), XmppError::Auth("Unexpected data".into()),
+            XmppError::NoSaslMechanism, XmppError::Disconnected] { assert!(!super::is_wrong_password(&other), "{other}"); }
+    }
 
     #[test]
     fn suspend_detector_reports_sleep_but_not_awake_time_or_clock_changes()

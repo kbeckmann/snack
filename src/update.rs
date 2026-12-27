@@ -2716,7 +2716,7 @@ impl Snack
                 let (event, unstamped_replay) = event.split_unstamped_replay();
                 if self.session_is_draining()
                     && matches!(&event, xmpp::XmppEvent::Connected | xmpp::XmppEvent::Reconnected { .. }
-                        | xmpp::XmppEvent::Reconnecting | xmpp::XmppEvent::Disconnected(_)) {
+                        | xmpp::XmppEvent::Reconnecting | xmpp::XmppEvent::PasswordRejected | xmpp::XmppEvent::Disconnected(_)) {
                     return Task::none();
                 }
                 let private_room = matches!(&event, xmpp::XmppEvent::RoomPrivateMessage { .. });
@@ -2927,6 +2927,12 @@ impl Snack
                             }
                         }
                         self.retry_send_rejections();
+                    }
+                    xmpp::XmppEvent::PasswordRejected =>
+                    {
+                        // The terminal shows only dots, so a wrong password is
+                        // easier to type again than to correct.
+                        if self.terminal { self.password_input.clear(); }
                     }
                     xmpp::XmppEvent::Disconnected(reason) =>
                     {
