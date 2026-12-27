@@ -85,10 +85,16 @@ fn sequence(buffer: &[u8]) -> Step {
     if !(0x40..=0x7e).contains(last) { return Step::More; }
     let parameters = std::str::from_utf8(parameters).unwrap_or("[");
     if parameters.starts_with('[') { return Step::Done(None); }
-    // The mouse: < button ; column ; row. Shift, Alt and Ctrl add 4, 8 and 16.
+    // The mouse: < button ; column ; row. Shift, Alt and Ctrl add 4, 8 and 16, and
+    // moving adds 32.
     if let Some(mouse) = parameters.strip_prefix('<') {
-        let button = mouse.split(';').next().and_then(|button| button.parse::<u32>().ok()).map(|button| button & !(4 | 8 | 16));
+        let mut numbers = mouse.split(';').map(|number| number.parse::<usize>().ok());
+        let button = numbers.next().flatten().map(|button| button & !(4 | 8 | 16));
+        let mut place = || numbers.next().flatten()?.checked_sub(1);
         return Step::Done(match (button, last) {
+            (Some(0), b'M') => place().zip(place()).map(|(column, row)| Event::Press { column, row }),
+            (Some(32), b'M') => place().zip(place()).map(|(column, row)| Event::Drag { column, row }),
+            (Some(0), b'm') => place().zip(place()).map(|(column, row)| Event::Release { column, row }),
             (Some(64), b'M') => Some(Event::Wheel { up: true }),
             (Some(65), b'M') => Some(Event::Wheel { up: false }),
             _ => None,
@@ -211,7 +217,9 @@ mod tests {
     #[test]
     fn the_wheel_is_told_from_clicks() {
         let (up, down) = (Event::Wheel { up: true }, Event::Wheel { up: false });
-        assert_eq!(events(&[b"\x1b[<64;10;5M\x1b[<65;10;5M\x1b[<0;10;5M\x1b[<0;10;5m\x1b[<66;1;1M\x1b[<80;200;5M"]), [up.clone(), down, up]);
+        assert_eq!(events(&[b"\x1b[<64;10;5M\x1b[<65;10;5M\x1b[<0;10;5M\x1b[<0;10;5m\x1b[<66;1;1M\x1b[<80;200;5M"]), [up.clone(), down, Event::Press { column: 9, row: 4 }, Event::Release { column: 9, row: 4 }, up]);
+        assert_eq!(events(&[b"\x1b[<32;3;2M"]), [Event::Drag { column: 2, row: 1 }]);
+        assert_eq!(events(&[b"\x1b[<0;0;5M\x1b[<0M\x1b[<;;M\x1b[<2;1;1M"]), []);
     }
 
     #[test]

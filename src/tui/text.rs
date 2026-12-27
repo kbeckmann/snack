@@ -3,6 +3,7 @@ use std::ops::Range;
 
 use unicode_width::UnicodeWidthChar;
 
+use super::input::Target;
 use super::term::{Attribute, Color, Style};
 
 /// What a character looks like on screen. Everything shown can come from
@@ -68,7 +69,11 @@ pub fn offset_at(text: &str, column: usize) -> usize {
 
 /// One screen line of styled text.
 #[derive(Debug, Clone, Default)]
-pub struct Line(Vec<(Style, String)>);
+pub struct Line {
+    parts: Vec<(Style, String)>,
+    /// What a click does, by column. The first that fits counts.
+    pub targets: Vec<(Range<usize>, Target)>,
+}
 
 impl Line {
     pub fn new(text: &str, style: Style) -> Self { Self::default().then(text, style) }
@@ -80,40 +85,66 @@ impl Line {
 
     /// Adds cells of an image, which must not come from anyone else.
     pub fn image(mut self, style: Style, cells: String) -> Self {
-        self.0.push((style, cells));
+        self.parts.push((style, cells));
         self
     }
 
     /// The only way in for text, so all of it is cleaned.
     pub fn push(&mut self, text: &str, style: Style) {
-        self.0.push((style, text.chars().filter_map(shown).collect()));
+        self.parts.push((style, text.chars().filter_map(shown).collect()));
     }
 
-    pub fn width(&self) -> usize { self.0.iter().map(|(_, text)| width(text)).sum() }
+    /// Adds text that can be clicked.
+    pub fn push_target(&mut self, text: &str, style: Style, target: Target) {
+        let start = self.width();
+        self.push(text, style);
+        self.targets.push((start..self.width(), target));
+    }
+
+    /// Makes the rest of the line clickable.
+    pub fn to(mut self, target: Target) -> Self {
+        self.targets.push((0..usize::MAX, target));
+        self
+    }
+
+    pub fn with_targets(self, targets: Vec<(Range<usize>, Target)>) -> Self { Self { targets, ..self } }
+
+    /// Clips or pads to `columns`, so that something can follow.
+    pub fn fit(mut self, columns: usize) -> Self {
+        let mut left = columns;
+        for (_, text) in &mut self.parts {
+            text.truncate(offset_at(text, left));
+            left -= width(text);
+        }
+        for (range, _) in &mut self.targets { range.end = range.end.min(columns); }
+        self.then(&" ".repeat(left), plain())
+    }
+
+    pub fn width(&self) -> usize { self.parts.iter().map(|(_, text)| width(text)).sum() }
 
     /// Applies a change to every part, e.g. to highlight the line.
     pub fn restyle(mut self, change: impl Fn(Style) -> Style) -> Self {
-        for (style, _) in &mut self.0 { *style = change(*style); }
+        for (style, _) in &mut self.parts { *style = change(*style); }
         self
     }
 
     /// Exactly `columns` wide: clipped, or padded in the last part's style.
     pub fn write(&self, columns: usize, out: &mut String) {
         let mut left = columns;
-        for (style, text) in &self.0 {
+        for (style, text) in &self.parts {
             let end = offset_at(text, left);
             if end > 0 { style.write(&text[..end], out); }
             left -= width(&text[..end]);
             if end < text.len() { break; }
         }
-        let style = self.0.last().map(|(style, _)| *style).unwrap_or_default();
+        let style = self.parts.last().map(|(style, _)| *style).unwrap_or_default();
         // Underlined padding would look like a very long link, and an image
         // ends where it ends.
         style.without_pixels().attribute(Attribute::NoUnderline).write(&" ".repeat(left), out);
     }
 
     #[cfg(test)]
-    pub fn text(&self) -> String { self.0.iter().map(|(_, text)| text.as_str()).collect() }
+    pub fn text(&self) -> String { self.parts.iter().map(|(_, text)| text.as_str()).collect() }
 }
 
 /// Wraps text with line breaks into styled lines.

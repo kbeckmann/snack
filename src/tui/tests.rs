@@ -309,7 +309,9 @@ fn images_show_below_their_message_and_full_size() {
     key(&mut state, &mut view, KeyCode::Char('v'));
     assert!(view.viewing == Some(0) && !shows(&view, &state, "after"));
     let columns = grid(&view, &state).iter().map(|row| row.matches('▀').count()).max().unwrap();
-    assert!(columns > 60 || columns == view.size.0 - 25, "{columns}");
+    // As large as 23 rows allow, over the whole window.
+    assert_eq!(columns, 92);
+    assert!(!shows(&view, &state, "ROOMS"));
     for size in [(1, 1), (3, 2), (46, 5), (200, 60)] {
         send(&mut state, &mut view, Event::Resize(size.0, size.1));
         view.screen(&state);
@@ -365,4 +367,130 @@ fn the_wheel_scrolls_and_leaves_the_draft_alone() {
     control(&mut state, &mut view, 'k');
     send(&mut state, &mut view, Event::Wheel { up: false });
     assert!(view.palette.as_ref().unwrap().index == 1 && view.scroll == 0);
+}
+
+/// Presses and releases on the first place that shows `text`.
+fn click(state: &mut Snack, view: &mut View, text: &str) {
+    let (column, row) = place(view, state, text);
+    send(state, view, Event::Press { column, row });
+    send(state, view, Event::Release { column, row });
+}
+
+fn place(view: &mut View, state: &Snack, text: &str) -> (usize, usize) {
+    // What `draw` keeps.
+    view.targets = view.compose(state).1;
+    let grid = grid(view, state);
+    let row = grid.iter().position(|row| row.contains(text)).unwrap_or_else(|| panic!("{text} in\n{}", grid.join("\n")));
+    (width(&grid[row][..grid[row].find(text).unwrap()]), row)
+}
+
+fn drag(state: &mut Snack, view: &mut View, from: &str, to: &str) -> Vec<Message> {
+    let ((column, row), (last_column, last_row)) = (place(view, state, from), place(view, state, to));
+    send(state, view, Event::Press { column, row });
+    send(state, view, Event::Drag { column: last_column, row: last_row });
+    view.input(state, Event::Release { column: last_column, row: last_row })
+}
+
+fn in_room() -> (Snack, View) {
+    let (mut state, view) = connected(&["hello"]);
+    let user = |name: &str, jid: Option<&str>| crate::room::user::User { jid: jid.map(Into::into), name: name.into(), show: None, status: None };
+    let messages = chat("", &["good morning"]).messages;
+    state.rooms = vec![crate::room::Room {
+        jid: "den@rooms.example.org".into(), title: "den".into(), topic: "a topic".into(), privacy: Default::default(), own_nick: "me".into(),
+        users: vec![user("me", Some("me@example.org")), user("alice", Some("carol@example.org")), user("ghost", None)],
+        messages, parked_messages: Vec::new(), unread: false, read_marker: None, read_boundary: None, history_markers: Vec::new(),
+        oldest_loaded_id: None, local_cursor: None, has_older: false, at_live_tail: true, anchored_bottom: true,
+        mam_in_flight: false, mam_exhausted: true, mam_cursor: None,
+    }];
+    state.active = Some(Selection::Room(0));
+    (state, view)
+}
+
+#[test]
+fn clicks_switch_conversations_and_message_people() {
+    let (mut state, mut view) = in_room();
+    click(&mut state, &mut view, " bob");
+    assert!(state.active == Some(Selection::Chat(1)));
+    click(&mut state, &mut view, "#den");
+    assert!(state.active == Some(Selection::Room(0)));
+    // Without a known address there is nobody to write to.
+    click(&mut state, &mut view, "ghost");
+    assert!(state.active == Some(Selection::Room(0)) && view.notice.as_ref().unwrap().contains("ghost"));
+    // The name beside a message, which is from "alice".
+    click(&mut state, &mut view, "alice good");
+    let Some(Selection::Chat(index)) = state.active else { panic!("no chat") };
+    assert_eq!(state.chats[index].jid, "carol@example.org");
+}
+
+#[test]
+fn side_lists_open_and_close_by_click() {
+    let (mut state, mut view) = in_room();
+    click(&mut state, &mut view, "[«]");
+    assert!(!shows(&view, &state, "ROOMS") && shows(&view, &state, "MEMBERS"));
+    click(&mut state, &mut view, "[»] #den");
+    assert!(shows(&view, &state, "ROOMS"));
+    let (column, row) = place(&mut view, &state, "[»]");
+    assert!(column > 60);
+    send(&mut state, &mut view, Event::Press { column, row });
+    send(&mut state, &mut view, Event::Release { column, row });
+    assert!(!shows(&view, &state, "MEMBERS"));
+    // Where no list fits, nothing changes but the notice.
+    send(&mut state, &mut view, Event::Resize(50, 24));
+    click(&mut state, &mut view, "[«]");
+    assert!(state.saved_config.members_collapsed && view.notice.is_some());
+}
+
+#[test]
+fn the_action_list_and_composer_take_clicks() {
+    let (mut state, mut view) = connected(&["hi"]);
+    type_text(&mut state, &mut view, "hello wörld");
+    click(&mut state, &mut view, "rld");
+    type_text(&mut state, &mut view, "X");
+    assert_eq!(state.message_input.text().trim_end(), "hello wöXrld");
+    click(&mut state, &mut view, "Ctrl-K actions");
+    click(&mut state, &mut view, "Go to bob");
+    assert!(state.active == Some(Selection::Chat(1)) && view.palette.is_none());
+}
+
+#[test]
+fn dragging_copies_text_or_whole_messages() {
+    let (mut state, mut view) = connected(&["one twö three\nnext line", "https://example.org/x", "last"]);
+    assert!(drag(&mut state, &mut view, "twö", "ree").is_empty());
+    assert_eq!(view.clipboard.take().as_deref(), Some("twö thr"));
+    assert!(styled(&view, &state).contains("48;5;4mtwö thr\u{1b}"));
+    // Backward, over a line break.
+    drag(&mut state, &mut view, "xt line", "three");
+    assert_eq!(view.clipboard.take().as_deref(), Some("three\nnex"));
+    // Ctrl-C copies again and does not quit.
+    let messages = view.input(&mut state, Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)));
+    assert!(messages.is_empty() && view.clipboard.take().is_some() && view.selected.is_none());
+    // Dragging over a link selects it; clicking opens it.
+    drag(&mut state, &mut view, "https", "org/x");
+    assert_eq!(view.clipboard.take().as_deref(), Some("https://example.o"));
+    let (column, row) = place(&mut view, &state, "example.org/x");
+    send(&mut state, &mut view, Event::Press { column, row });
+    assert!(matches!(&view.input(&mut state, Event::Release { column, row })[..], [Message::OpenUrl(url)] if url == "https://example.org/x"));
+    // Several messages are copied whole.
+    let messages = drag(&mut state, &mut view, "example.org/x", "last");
+    assert!(matches!(messages[..], [Message::SelectMessage { id: 2 }, Message::SelectMessage { id: 3 }, Message::CopySelection]));
+    // A double click takes the message.
+    click(&mut state, &mut view, "next line");
+    assert!(view.clipboard.is_none());
+    click(&mut state, &mut view, "next line");
+    assert_eq!(view.clipboard.take().as_deref(), Some("one twö three\nnext line"));
+}
+
+#[test]
+fn clicking_an_image_fills_the_window() {
+    let url = "https://example.org/a.png";
+    let (mut state, mut view) = connected(&[url]);
+    let file = std::env::temp_dir().join(format!("snack-tui-{}.png", crate::uuid::Uuid::new_v4()));
+    ::image::RgbImage::from_pixel(200, 100, ::image::Rgb([1, 2, 3])).save(&file).unwrap();
+    state.previews.insert(url.into(), crate::media::Preview::Ready { path: file.clone().into(), thumb: file.clone().into(), width: 200, height: 100, frames: None });
+    state.images = true;
+    click(&mut state, &mut view, "▀");
+    assert!(view.viewing == Some(0) && !shows(&view, &state, "ROOMS"));
+    click(&mut state, &mut view, "▀");
+    assert!(view.viewing.is_none() && view.mark.is_none() && shows(&view, &state, "ROOMS"));
+    std::fs::remove_file(&file).unwrap();
 }

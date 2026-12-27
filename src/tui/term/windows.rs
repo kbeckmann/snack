@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Console::{
     CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, ENABLE_ECHO_INPUT, ENABLE_EXTENDED_FLAGS, ENABLE_LINE_INPUT, ENABLE_MOUSE_INPUT, ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT, ENABLE_QUICK_EDIT_MODE,
-    ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT, FOCUS_EVENT, GetConsoleMode, GetConsoleScreenBufferInfo, INPUT_RECORD, KEY_EVENT,
+    ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT, FOCUS_EVENT, FROM_LEFT_1ST_BUTTON_PRESSED, GetConsoleMode, GetConsoleScreenBufferInfo, INPUT_RECORD, KEY_EVENT,
     KEY_EVENT_RECORD, LEFT_ALT_PRESSED, LEFT_CTRL_PRESSED, MOUSE_EVENT, MOUSE_WHEELED, RIGHT_ALT_PRESSED, RIGHT_CTRL_PRESSED, ReadConsoleInputW, SHIFT_PRESSED,
     SetConsoleMode, WINDOW_BUFFER_SIZE_EVENT,
 };
@@ -71,6 +71,8 @@ pub fn listen(report: impl Fn(Event) + Clone + Send + 'static) -> Result<()> {
     std::thread::Builder::new().name("snack-keys".into()).spawn(move || {
         let mut records = [INPUT_RECORD::default(); 64];
         let mut surrogate = None;
+        // Whether the left mouse button is.
+        let mut down = false;
         loop {
             let mut count = 0;
             // SAFETY: the handle is open and the buffer outlives the call.
@@ -86,7 +88,18 @@ pub fn listen(report: impl Fn(Event) + Clone + Send + 'static) -> Result<()> {
                     MOUSE_EVENT => {
                         let mouse = unsafe { record.Event.MouseEvent };
                         // The upper half is how far, negative toward the user.
-                        (mouse.dwEventFlags == MOUSE_WHEELED).then_some(Event::Wheel { up: (mouse.dwButtonState as i32) > 0 })
+                        if mouse.dwEventFlags == MOUSE_WHEELED { Some(Event::Wheel { up: (mouse.dwButtonState as i32) > 0 }) }
+                        else {
+                            let at = mouse.dwMousePosition;
+                            let (column, row) = (at.X.max(0) as usize, at.Y.max(0) as usize);
+                            let before = std::mem::replace(&mut down, mouse.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED != 0);
+                            match (before, down) {
+                                (false, true) => Some(Event::Press { column, row }),
+                                (true, true) => Some(Event::Drag { column, row }),
+                                (true, false) => Some(Event::Release { column, row }),
+                                (false, false) => None,
+                            }
+                        }
                     }
                     WINDOW_BUFFER_SIZE_EVENT => size().ok().map(|(columns, rows)| Event::Resize(columns, rows)),
                     _ => None,

@@ -29,6 +29,35 @@ pub fn focus(state: &Snack, view: &View) -> Focus {
     }
 }
 
+/// Something that can be clicked. It names what was on screen, not where it is
+/// in a list, which may have changed since.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Room(String),
+    Chat(String),
+    /// A room that is not open; a failed join can be tried again.
+    Unopened(String),
+    /// Someone in the room, by name.
+    Person(String),
+    /// The Ctrl-K list, filtered.
+    Actions(&'static str),
+    Item(usize, String),
+    Sidebar,
+    Members,
+    JoinRoom,
+    Link(String),
+    Picture { id: i64, index: usize },
+    Entry(i64),
+    /// A row of a message's text: a part of its body.
+    Text(i64, std::ops::Range<usize>),
+    /// A row of the composer: a line of the draft and a part of it.
+    Composer(usize, std::ops::Range<usize>),
+    LoginField(usize),
+    Connect,
+    SaveRoom,
+    FindScope,
+}
+
 /// The first send the server refused for this account.
 pub fn rejected(state: &Snack) -> Option<&crate::app::RejectedSend> {
     let account = state.connected_jid.as_deref().map(|jid| jid.split('/').next().unwrap_or(jid));
@@ -110,7 +139,7 @@ impl Palette {
             let context = state.composer_id;
             if state.active.is_some() && !state.join_panel_visible() {
                 add("Find in messages (Ctrl-F)".into(), Message::ToggleFind);
-                items.push(Item { label: "Browse messages: select, copy, quote, open links, view images (Ctrl-Up)".into(), choice: Choice::Browse });
+                items.push(Item { label: "Browse messages: select, copy, quote, open links, view images (Ctrl-P)".into(), choice: Choice::Browse });
             }
             let mut add = |label: String, message: Message| items.push(Item { label, choice: Choice::Send(message) });
             if !state.join_panel_visible() {
@@ -200,6 +229,19 @@ fn types(key: &KeyEvent) -> bool {
     held.is_empty() || (cfg!(windows) && held == KeyModifiers::CONTROL | KeyModifiers::ALT)
 }
 
+/// Where the mouse button went down, and what was there.
+pub struct Pressed { column: usize, row: usize, target: Option<(std::ops::Range<usize>, Target)>, at: Option<(i64, usize)> }
+
+/// What the mouse selected.
+pub enum Picked { Text(i64, std::ops::Range<usize>), Messages(Vec<i64>) }
+
+fn body_of(state: &Snack, id: i64) -> Option<&str> {
+    backlog(state)?.messages().iter().find_map(|entry| match entry {
+        Entry::Chat { id: entry, body, .. } if *entry == id => Some(body.as_str()),
+        _ => None,
+    })
+}
+
 /// One's own message brought back with Up, and the draft it replaced.
 pub struct Recalled { id: i64, text: String, draft: String }
 
@@ -214,9 +256,30 @@ impl View {
             Event::FocusLost => vec![Message::WindowUnfocused],
             Event::Paste(text) => self.paste(state, &text),
             Event::Wheel { up } => self.wheel(state, up),
+            Event::Press { column, row } => {
+                self.notice = None;
+                self.selected = None;
+                self.pressed = Some(Pressed { column, row, target: self.target_at(column, row), at: self.text_at(state, column, row) });
+                Vec::new()
+            }
+            Event::Drag { column, row } => {
+                self.drag(state, column, row);
+                Vec::new()
+            }
+            Event::Release { column, row } => {
+                // The last movement may not have been reported.
+                self.drag(state, column, row);
+                let Some(pressed) = self.pressed.take() else { return Vec::new(); };
+                if self.selected.is_some() { return self.copy_selected(state); }
+                if (pressed.column, pressed.row) == (column, row) { self.click(state, column, pressed) } else { Vec::new() }
+            }
             Event::Key(key) => {
                 self.notice = None;
-                self.key(state, key)
+                // Copied already, but the habit must not quit Snack.
+                let copy = key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) && self.selected.is_some();
+                let messages = if copy { self.copy_selected(state) } else { self.key(state, key) };
+                self.selected = None;
+                messages
             }
             // The main loop's business.
             Event::KeyProtocol | Event::Redraw | Event::HangUp => Vec::new(),
@@ -376,17 +439,184 @@ impl View {
             KeyCode::PageUp => palette.index = palette.index.saturating_sub(10),
             KeyCode::PageDown => palette.index = (palette.index + 10).min(count.saturating_sub(1)),
             KeyCode::Enter => {
-                let choice = palette.matches().get(palette.index).map(|item| item.choice.clone());
-                let Some(choice) = choice else { return Vec::new(); };
-                self.palette = None;
-                self.caret = usize::MAX;
-                match choice {
-                    Choice::Send(message) => return vec![message],
-                    Choice::Browse => return self.browse(state, false),
-                    Choice::Quit => return vec![Message::WindowCloseRequested(self.window)],
-                }
+                return self.choose(state);
             }
             _ => return self.edit_field(state, &key),
+        }
+        Vec::new()
+    }
+
+    /// Does what is highlighted in the list.
+    fn choose(&mut self, state: &Snack) -> Vec<Message> {
+        let choice = self.palette.as_ref().and_then(|palette| palette.matches().get(palette.index).map(|item| item.choice.clone()));
+        let Some(choice) = choice else { return Vec::new(); };
+        self.palette = None;
+        self.caret = usize::MAX;
+        match choice {
+            Choice::Send(message) => vec![message],
+            Choice::Browse => self.browse(state, false),
+            Choice::Quit => vec![Message::WindowCloseRequested(self.window)],
+        }
+    }
+
+    fn target_at(&self, column: usize, row: usize) -> Option<(std::ops::Range<usize>, Target)> {
+        self.targets.get(row)?.iter().find(|(range, _)| range.contains(&column)).cloned()
+    }
+
+    /// The message and the place in its body under a cell of its rows.
+    fn text_at(&self, state: &Snack, column: usize, row: usize) -> Option<(i64, usize)> {
+        let targets = self.targets.get(row)?;
+        // Not in the side lists, whose rows are the same.
+        targets.iter().find(|(range, target)| matches!(target, Target::Entry(_)) && range.contains(&column))?;
+        self.place_in_row(state, column, row)
+    }
+
+    fn place_in_row(&self, state: &Snack, column: usize, row: usize) -> Option<(i64, usize)> {
+        self.targets.get(row)?.iter().find_map(|(range, target)| match target {
+            Target::Text(id, part) => Some((*id, part.start + offset_at(body_of(state, *id)?.get(part.clone())?, column.saturating_sub(range.start)))),
+            _ => None,
+        })
+    }
+
+    /// Selects text from where the button went down to this cell.
+    fn drag(&mut self, state: &Snack, column: usize, row: usize) {
+        let Some(pressed) = &self.pressed else { return; };
+        let Some(anchor) = pressed.at else { return; };
+        if self.selected.is_none() && (pressed.column, pressed.row) == (column, row) { return; }
+        // Beside the messages, the nearest text toward the start counts.
+        let head = if row >= pressed.row { (pressed.row..=row).rev().find_map(|at| self.place_in_row(state, if at == row { column } else { usize::MAX }, at)) }
+            else { (row..=pressed.row).find_map(|at| self.place_in_row(state, if at == row { column } else { 0 }, at)) };
+        if let Some(head) = head { self.selected = Some((anchor, head)); }
+    }
+
+    /// What the mouse selected: text in one message, or whole messages.
+    pub fn picked(&self, state: &Snack) -> Option<Picked> {
+        let (anchor, head) = self.selected?;
+        if anchor.0 == head.0 {
+            let body = body_of(state, anchor.0)?;
+            let (start, end) = (anchor.1.min(head.1), anchor.1.max(head.1));
+            // The character under the pointer is included, a line break is not.
+            let next = body.get(end..)?.chars().next().filter(|c| *c != '\n').map_or(0, char::len_utf8);
+            body.get(start..end + next)?;
+            return Some(Picked::Text(anchor.0, start..end + next));
+        }
+        let ids: Vec<i64> = backlog(state)?.messages().iter().filter_map(|entry| match entry { Entry::Chat { id, .. } => Some(*id), _ => None }).collect();
+        let place = |id: i64| ids.iter().position(|other| *other == id);
+        let (from, to) = (place(anchor.0)?, place(head.0)?);
+        Some(Picked::Messages(ids[from.min(to)..=from.max(to)].to_vec()))
+    }
+
+    fn copy_selected(&mut self, state: &Snack) -> Vec<Message> {
+        match self.picked(state) {
+            Some(Picked::Text(id, range)) => {
+                if let Some(text) = body_of(state, id).and_then(|body| body.get(range)).filter(|text| !text.is_empty()) {
+                    self.clipboard = Some(text.to_string());
+                    self.notice = Some("Copied.".into());
+                }
+                Vec::new()
+            }
+            Some(Picked::Messages(picked)) => {
+                // Exactly these, whatever was selected before.
+                let all = backlog(state).into_iter().flat_map(|log| log.messages()).filter_map(|entry| match entry { Entry::Chat { id, .. } => Some(*id), _ => None });
+                all.filter(|id| picked.contains(id) != state.selected_msgs.contains(id)).map(|id| Message::SelectMessage { id })
+                    .chain([Message::CopySelection]).collect()
+            }
+            None => Vec::new(),
+        }
+    }
+
+    fn click(&mut self, state: &mut Snack, column: usize, pressed: Pressed) -> Vec<Message> {
+        if state.session_is_draining() { return Vec::new(); }
+        // An image that fills the screen: any click puts it away.
+        if self.viewing.take().is_some() { self.mark = None; return Vec::new(); }
+        let Some((range, target)) = pressed.target else { return Vec::new(); };
+        // A second click soon after copies the message.
+        let before = self.clicked.take();
+        if let Target::Text(id, _) = &target {
+            if before.is_some_and(|(other, at)| other == *id && at.elapsed() < std::time::Duration::from_millis(400)) {
+                self.selected = Some(((*id, 0), (*id, body_of(state, *id).map_or(0, str::len))));
+                return self.copy_selected(state);
+            }
+            self.clicked = Some((*id, std::time::Instant::now()));
+        }
+        if let Some(palette) = &mut self.palette {
+            if let Target::Item(index, label) = &target {
+                if palette.matches().get(*index).is_none_or(|item| item.label != *label) { return Vec::new(); }
+                palette.index = *index;
+                return self.choose(state);
+            }
+            // Whether to close without saving must be answered.
+            if state.pending_close.is_some() { return Vec::new(); }
+            self.palette = None;
+            self.caret = usize::MAX;
+            if matches!(target, Target::Actions(_)) { return Vec::new(); }
+        }
+        let sidebar = |action| vec![Message::ScopedSidebar { channel: state.xmpp_cmd_rx.clone(), profile: state.connected_jid.clone(), action }];
+        match target {
+            Target::Room(jid) => sidebar(SidebarAction::SelectRoom(jid)),
+            Target::Chat(jid) => sidebar(SidebarAction::SelectChat(jid)),
+            Target::JoinRoom => { self.caret = 0; sidebar(SidebarAction::ShowJoinPanel) }
+            Target::Unopened(jid) => match state.room_connections.get(&jid) {
+                Some(RoomConnection::Failed(_)) if !state.reconnecting => vec![Message::ScopedRoomRetry(state.room_retry_context(&jid))],
+                _ => Vec::new(),
+            },
+            Target::Person(name) => self.message_person(state, name),
+            Target::Actions(query) => {
+                let mut palette = Palette::actions(state);
+                palette.query = query.into();
+                self.palette = Some(palette);
+                self.caret = usize::MAX;
+                Vec::new()
+            }
+            Target::Item(..) => Vec::new(),
+            Target::Sidebar => self.toggle(state.saved_config.sidebar_collapsed, false, Message::ToggleSidebar),
+            Target::Members => self.toggle(state.saved_config.members_collapsed, !state.saved_config.sidebar_collapsed, Message::ToggleMembers),
+            Target::Link(url) => vec![Message::OpenUrl(url)],
+            Target::Picture { id, index } => {
+                (self.mark, self.viewing) = (Some(id), Some(index));
+                // The search bar would keep the keyboard.
+                find(state, FindAction::Close)
+            }
+            Target::Entry(id) | Target::Text(id, _) => { if self.mark.is_some() { self.mark = Some(id); } Vec::new() }
+            Target::Composer(line, part) => {
+                self.mark = None;
+                let text = state.message_input.text();
+                let Some(shown) = text.split('\n').nth(line).and_then(|text| text.get(part.clone())) else { return Vec::new(); };
+                let column = part.start + offset_at(shown, column - range.start);
+                state.place_composer_caret(Position { line, column }, false);
+                Vec::new()
+            }
+            Target::LoginField(field) => {
+                self.login_field = field;
+                self.caret = usize::MAX;
+                if field == 2 { vec![login(state, LoginAction::Remember(!state.remember_me))] } else { Vec::new() }
+            }
+            Target::Connect => vec![login(state, LoginAction::Connect)],
+            Target::SaveRoom => vec![Message::ScopedJoinForm { context: state.composer_id, action: JoinFormAction::Save(!state.save_room) }],
+            Target::FindScope => find(state, FindAction::Scope(!state.find.as_ref().is_some_and(|find| find.all_scope))),
+        }
+    }
+
+    /// Shows or hides a side list, or says why it cannot be shown.
+    fn toggle(&mut self, hidden: bool, beside_sidebar: bool, message: Message) -> Vec<Message> {
+        if !self.has_room_for_list(beside_sidebar) {
+            self.notice = Some("The window is too narrow for this list.".into());
+            // Hiding it still counts for when there is more room.
+            if hidden { return Vec::new(); }
+        }
+        vec![message]
+    }
+
+    /// Opens a direct chat with someone in the room, if their address is known.
+    fn message_person(&mut self, state: &Snack, name: String) -> Vec<Message> {
+        let Some(Selection::Room(index)) = state.active else { return Vec::new(); };
+        let room = &state.rooms[index];
+        if name == room.own_nick { return Vec::new(); }
+        match room.users.iter().find(|user| user.name == name) {
+            Some(user) => if let Some(jid) = &user.jid {
+                return vec![Message::OpenMemberChat { context: state.composer_id, nick: name, jid: jid.clone() }];
+            } else { self.notice = Some(format!("This room hides the address of {name}.")); }
+            None => self.notice = Some(format!("{name} is not in the room now.")),
         }
         Vec::new()
     }
@@ -424,7 +654,7 @@ impl View {
         let Some(id) = self.mark else { return Vec::new(); };
         let transcript = |action| Message::ScopedTranscript { context: state.composer_id, action };
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') => self.browse(state, false),
+            KeyCode::Up | KeyCode::Char('k' | 'p') => self.browse(state, false),
             KeyCode::Down | KeyCode::Char('j') => self.browse(state, true),
             KeyCode::Char(' ') => vec![transcript(TranscriptAction::Select(id))],
             KeyCode::Char('c' | 'y') => self.copy(state),
@@ -474,6 +704,8 @@ impl View {
             KeyCode::Tab if matches!(state.active, Some(Selection::Room(_))) => send(state, ComposerAction::Complete(false)),
             KeyCode::BackTab if matches!(state.active, Some(Selection::Room(_))) => send(state, ComposerAction::Complete(true)),
             KeyCode::Esc => self.newest(),
+            // macOS keeps Ctrl-Up for itself.
+            KeyCode::Char('p') if control && !alt => self.browse(state, false),
             KeyCode::Up if control => self.browse(state, false),
             KeyCode::End if control => self.newest(),
             KeyCode::Up | KeyCode::Down => self.vertical(state, key.code == KeyCode::Down),

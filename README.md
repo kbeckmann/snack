@@ -68,14 +68,15 @@ On macOS, Home/End and Page Up/Down scroll without moving the caret.
 | Join a room | Ctrl-N |
 | Find; previous / next match; all rooms | Ctrl-F; Up / Down; Tab |
 | Scroll; back to the newest message | Mouse wheel or Page Up / Page Down; Escape |
-| Browse messages | Ctrl-Up, then Up/Down, Space selects, C copies, R quotes, O opens a link, V views an image, Escape leaves |
+| Browse messages | Ctrl-P, then Up/Down, Space selects, C copies, R quotes, O opens a link, V views an image, Escape leaves |
 | Delete word / to line start; undo / redo | Ctrl-W / Ctrl-U; Ctrl-Z / Ctrl-Y |
 | Redraw / quit | Ctrl-L / Ctrl-Q or Ctrl-C |
 
 - Ctrl-W deletes a word here. Close a direct conversation from Ctrl-K.
 - Images show below their message, sharp in Ghostty and kitty, else as colored blocks where the terminal has 24-bit color (`COLORTERM=truecolor`). In tmux, sharp images need `set -g allow-passthrough on`. V in browse mode shows one full size. GIFs stay still. As in the window, the linked server sees your IP address; `NO_COLOR=1` turns images and colors off.
 - Desktop notifications need a terminal that reports focus. In tmux: `set -g focus-events on`.
-- Snack reads the mouse wheel, so hold Shift to select text with the mouse. In tmux, the wheel needs `set -g mouse on`.
+- Click a conversation to open it, a name to message that person, a link or image to open it, `[«]` and `[»]` to show or hide the side lists, and the bottom line for all actions.
+- Drag over text to copy it, or over several messages to copy them whole. Double-click copies one message. Hold Shift to select as the terminal does. In tmux, the mouse needs `set -g mouse on`.
 - Copying uses the terminal's clipboard (OSC 52). In tmux: `set -g set-clipboard on`.
 - Log lines are dropped unless stderr is redirected: `snack --tui 2>snack.log`.
 - On Windows it opens its own console window. This is type-checked but has not been run.

@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use super::image::{Cache, Picture};
-use super::input::{Focus, Palette, focus};
+use super::input::{Focus, Palette, Picked, Target, focus};
 use super::term::{self, Attribute, Color, MoveTo, Style};
 use super::text::{Line, bold, color, current, danger, faint, found, found_here, offset_at, paragraph, plain, selected, warning, width, wrap};
 use crate::app::{AppState, RoomConnection, Selection};
@@ -34,12 +34,22 @@ pub struct View {
     pub images: Cache,
     /// The earlier message brought back into the composer.
     pub recalled: Option<super::input::Recalled>,
+    pub pressed: Option<super::input::Pressed>,
+    /// The mouse selection: where it began and where it is now, each a
+    /// message and a place in its body.
+    pub selected: Option<((i64, usize), (i64, usize))>,
+    /// The message clicked last, to notice a double click.
+    pub clicked: Option<(i64, std::time::Instant)>,
+    /// Text on its way to the clipboard.
+    pub clipboard: Option<String>,
     pub palette: Option<Palette>,
     /// The failed close already asked about.
     prompted: Option<crate::uuid::Uuid>,
     pub notice: Option<String>,
     /// What each screen row shows, to redraw only what changed.
     shown: Vec<String>,
+    /// What can be clicked on each screen row, as last drawn.
+    pub targets: Vec<Vec<(Range<usize>, Target)>>,
     title: String,
 }
 
@@ -68,8 +78,8 @@ impl View {
     pub fn new(state: &Snack, (columns, rows): (u16, u16)) -> Self {
         Self {
             window: iced::window::Id::unique(), size: (columns.into(), rows.into()), scroll: 0, conversation: state.composer_id,
-            login_field: usize::from(!state.jid_input.is_empty()), caret: usize::MAX, mark: None, viewing: None, images: Default::default(), recalled: None, palette: None,
-            prompted: None, notice: None, shown: Vec::new(), title: String::new(),
+            login_field: usize::from(!state.jid_input.is_empty()), caret: usize::MAX, mark: None, viewing: None, images: Default::default(), recalled: None, pressed: None, selected: None, clicked: None, clipboard: None, palette: None,
+            prompted: None, notice: None, shown: Vec::new(), targets: Vec::new(), title: String::new(),
         }
     }
 
@@ -86,12 +96,18 @@ impl View {
 
     fn layout(&self, state: &Snack) -> Layout {
         let (columns, rows) = self.size;
-        let connected = state.state == AppState::Connected;
+        // An image gets the whole window.
+        let connected = state.state == AppState::Connected && self.viewing.is_none();
         let mut center = columns;
         let mut panel = |wanted: bool, size: usize| if wanted && center >= CENTER + size + 1 { center -= size + 1; size } else { 0 };
         let sidebar = panel(connected && !state.saved_config.sidebar_collapsed, SIDEBAR);
         let members = panel(connected && !state.saved_config.members_collapsed && matches!(state.active, Some(Selection::Room(_))), MEMBERS);
         Layout { sidebar, center, members, height: rows.saturating_sub(1) }
+    }
+
+    /// Whether the window is wide enough for a side list.
+    pub fn has_room_for_list(&self, beside_sidebar: bool) -> bool {
+        self.size.0 >= CENTER + if beside_sidebar { SIDEBAR + 1 + MEMBERS + 1 } else { MEMBERS.max(SIDEBAR) + 1 }
     }
 
     /// The composer's columns, for moving the caret between wrapped rows.
@@ -125,6 +141,7 @@ impl View {
             self.scroll = 0;
             self.mark = None;
             self.recalled = None;
+            (self.pressed, self.selected) = (None, None);
             self.caret = usize::MAX;
         }
         if self.mark.is_some_and(|mark| !backlog(state).is_some_and(|log| log.messages().iter().any(|entry| matches!(entry, Entry::Chat { id, .. } if *id == mark)))) {
@@ -147,8 +164,10 @@ impl View {
 
     pub fn draw(&mut self, state: &Snack) -> std::io::Result<()> {
         if let Some(graphics) = &self.images.graphics { graphics.trim(); }
-        let (rows, cursor) = self.screen(state);
+        let (rows, targets, cursor) = self.compose(state);
+        self.targets = targets;
         let mut out = self.images.graphics.as_ref().map(|graphics| graphics.take_outbox()).unwrap_or_default();
+        if let Some(text) = self.clipboard.take() { out.push_str(&term::copy(&text)); }
         out.push_str(term::BEGIN_UPDATE);
         out.push_str(term::HIDE_CURSOR);
         if self.shown.len() != rows.len() {
@@ -173,8 +192,16 @@ impl View {
         term::print(&out)
     }
 
-    /// Every screen row, ready to print, and where the cursor goes.
+    #[cfg(test)]
     fn screen(&self, state: &Snack) -> (Vec<String>, Option<(usize, usize)>) {
+        let (rows, _, cursor) = self.compose(state);
+        (rows, cursor)
+    }
+
+    /// Every screen row, ready to print, what can be clicked on it, and where
+    /// the cursor goes.
+    #[allow(clippy::type_complexity)]
+    fn compose(&self, state: &Snack) -> (Vec<String>, Vec<Vec<(Range<usize>, Target)>>, Option<(usize, usize)>) {
         let layout = self.layout(state);
         let mut center = self.center(state, &layout);
         let transcript = if center.transcript > 0 { self.transcript(state, layout.center) } else { Vec::new() };
@@ -185,7 +212,7 @@ impl View {
         let start = end.saturating_sub(center.transcript);
         let from = lines.len();
         lines.extend(transcript.into_iter().skip(start).take(end - start).map(|row| match &row.image {
-            Some((picture, index, indent)) => self.images.line(picture, *index, *indent),
+            Some((picture, index, indent)) => self.images.line(picture, *index, *indent).with_targets(row.line.targets),
             None => row.line,
         }));
         lines.resize(from + center.transcript, Line::default());
@@ -197,13 +224,17 @@ impl View {
         let empty = Line::default();
         let offset = if layout.sidebar > 0 { layout.sidebar + 1 } else { 0 };
         let mut rows = Vec::with_capacity(layout.height + 1);
+        let mut targets = Vec::with_capacity(layout.height + 1);
         for (index, line) in lines.iter().enumerate() {
             let mut row = String::new();
+            let mut clicks = Vec::new();
             // Each part is placed at its own column, so text that a terminal
             // measures differently cannot push the next part aside.
             let mut part = |column: usize, columns: usize, line: &Line| {
                 let _ = write!(row, "{}", MoveTo(column as u16, index as u16));
                 line.write(columns, &mut row);
+                clicks.extend(line.targets.iter().map(|(range, target)|
+                    (column + range.start.min(columns)..column + range.end.min(columns), target.clone())));
             };
             part(offset, layout.center, line);
             if layout.sidebar > 0 {
@@ -215,16 +246,18 @@ impl View {
                 part(offset + layout.center + 1, layout.members, members.get(index).unwrap_or(&empty));
             }
             rows.push(row);
+            targets.push(clicks);
         }
         if self.size.1 > 0 {
             // The last cell stays empty: some terminals scroll when it is written.
             let mut row = format!("{}", MoveTo(0, layout.height as u16));
             self.status(state).write(self.size.0.saturating_sub(1), &mut row);
             rows.push(row);
+            targets.push(vec![(0..self.size.0, Target::Actions(""))]);
         }
         let cursor = center.cursor.map(|(column, row)| ((offset + column).min(self.size.0.saturating_sub(1)), row))
             .filter(|(_, row)| *row < layout.height);
-        (rows, cursor)
+        (rows, targets, cursor)
     }
 
     /// Everything in the center but the transcript, whose height is what is left.
@@ -246,7 +279,7 @@ impl View {
             let first = (palette.index + 1).saturating_sub(space);
             for (index, item) in matches.iter().enumerate().skip(first).take(space) {
                 let style = if index == palette.index { current() } else { plain() };
-                above.push(Line::new(&format!(" {} ", item.label), style));
+                above.push(Line::new(&format!(" {} ", item.label), style).to(Target::Item(index, item.label.clone())));
             }
             if matches.is_empty() { above.push(Line::new(" Nothing matches", faint())); }
             return Center { above, transcript: 0, below: Vec::new(), cursor };
@@ -275,7 +308,7 @@ impl View {
                 let joining = state.joining_room.is_some();
                 above.push(Line::new(if joining { "Joining…" } else { "Join a room" }, bold()));
                 field(&mut above, &mut cursor, "Room: ", &state.join_input, self.caret, columns, !joining);
-                above.push(Line::new(&format!("{} Save this room (Tab)", tick(state.save_room)), plain()));
+                above.push(Line::new(&format!("{} Save this room (Tab)", tick(state.save_room)), plain()).to(Target::SaveRoom));
                 if let Some(error) = &state.join_error { above.extend(paragraph(error, columns, danger())); }
                 above.push(Line::new("Enter joins, e.g. room@conference.example.org. Esc cancels.", faint()));
                 Center { above, transcript: 0, below: Vec::new(), cursor }
@@ -288,7 +321,7 @@ impl View {
                 Center { above, transcript: 0, below: Vec::new(), cursor }
             }
             Focus::Find | Focus::Browse | Focus::Composer => {
-                let mut head = header(state, columns);
+                let mut head = header(state, layout);
                 head.append(&mut above);
                 let mut below = Vec::new();
                 below.push(Line::new(&"─".repeat(columns), faint()));
@@ -297,7 +330,7 @@ impl View {
                         else if find.matches.is_empty() { "no results".into() }
                         else { format!("{}/{}", find.index + 1, find.matches.len()) };
                     field(&mut below, &mut cursor, "Find: ", &find.query, self.caret, columns, true);
-                    below.push(Line::new(&format!("{} All rooms (Tab)  {count}", tick(find.all_scope)), faint()));
+                    below.push(Line::new(&format!("{} All rooms (Tab)  {count}", tick(find.all_scope)), faint()).to(Target::FindScope));
                     if let Some(error) = &find.error { below.extend(paragraph(error, columns, danger()).into_iter().take(2)); }
                 } else {
                     self.composer(state, &mut below, &mut cursor, matches!(focus, Focus::Composer));
@@ -325,12 +358,17 @@ impl View {
         lines.push(Line::default());
         let on = |index: usize| matches!(focus, Focus::Login(field) if *field == index);
         field(lines, cursor, "Address:  ", &state.jid_input, self.caret, columns, on(0));
+        let click = |lines: &mut Vec<Line>, index| if let Some(line) = lines.last_mut() { *line = std::mem::take(line).to(Target::LoginField(index)); };
+        click(lines, 0);
         // Never the password itself, only its length.
         let hidden = "•".repeat(state.password_input.chars().count());
         let caret = state.password_input.char_indices().take_while(|(index, _)| *index < self.caret).count() * "•".len();
         field(lines, cursor, "Password: ", &hidden, caret, columns, on(1));
+        click(lines, 1);
         let style = if on(2) { plain().attribute(Attribute::Reverse) } else { plain() };
         lines.push(Line::new(&format!("{} Auto-login", tick(state.remember_me)), style));
+        click(lines, 2);
+        if !connecting { lines.push(Line::new("[ Connect ]", bold()).to(Target::Connect)); }
         lines.push(Line::default());
         lines.push(Line::new(if connecting { "Esc cancels." } else { "Tab moves, Space ticks, Enter connects. Ctrl-K lists more." }, faint()));
         if state.saved_login_unlock.is_some() { lines.push(Line::new("Waiting for the saved password to be unlocked…", plain())); }
@@ -357,7 +395,9 @@ impl View {
                 let before = &row[..position.column.saturating_sub(range.start).min(row.len())];
                 *cursor = Some((2 + width(before).min(columns), lines.len()));
             }
-            lines.push(Line::new(if index == 0 { "> " } else { "  " }, faint()).then(row, plain()));
+            let mut shown = Line::new(if index == 0 { "> " } else { "  " }, faint()).then(row, plain());
+            shown.targets.push((2..usize::MAX, Target::Composer(*line, range.clone())));
+            lines.push(shown);
         }
     }
 
@@ -374,6 +414,7 @@ impl View {
         let hits: std::collections::HashSet<i64> = state.find.iter().flat_map(|find| find.matches.iter().map(|hit| hit.id)).collect();
         let query = state.find.as_ref().map_or("", |find| find.query.trim());
         let here = state.find.as_ref().and_then(|find| find.matches.get(find.index)).map(|hit| hit.id);
+        let picked = self.picked(state);
         let mut rows = Vec::with_capacity(entries.len() * 2);
         let rule = |label: &str, style: Style| {
             let side = "─".repeat(columns.saturating_sub(width(label) + 2) / 2);
@@ -400,7 +441,7 @@ impl View {
                 }
                 Entry::Chat { id, from, body, status, .. } => {
                     let mark = self.mark == Some(*id);
-                    let chosen = state.selected_msgs.contains(id);
+                    let chosen = state.selected_msgs.contains(id) || matches!(&picked, Some(Picked::Messages(picked)) if picked.contains(id));
                     let mention = nick.is_some_and(|nick| from != nick && mentions_cached(body, nick));
                     let name_style = if from.is_empty() { warning() } else if mention { found() } else { color(name_color(from)).bold() };
                     // Names line up in a column; in a narrow window the
@@ -409,22 +450,39 @@ impl View {
                     let indent = if beside { 1 + time.len() + names + 1 } else { 3 };
                     let name = sender_label(from);
                     let gutter = Line::new(if chosen { "✓" } else if mark || here == Some(*id) { "›" } else if mention { "▌" } else { " " }, warning()).then(&time, faint());
+                    let in_room = matches!(state.active, Some(Selection::Room(_))) && !from.is_empty();
+                    let push_name = |line: &mut Line, shown: &str| if in_room { line.push_target(shown, name_style, Target::Person(from.clone())); }
+                        else { line.push(shown, name_style); };
                     let mut lines = Vec::new();
                     let mut first = if beside {
                         let shown = &name[..offset_at(name, names)];
-                        Some(gutter.then(shown, name_style).then(&" ".repeat(names + 1 - width(shown)), plain()))
+                        let mut line = gutter;
+                        push_name(&mut line, shown);
+                        Some(line.then(&" ".repeat(names + 1 - width(shown)), plain()))
                     } else {
-                        lines.push(gutter.then(name, name_style));
+                        let mut line = gutter;
+                        push_name(&mut line, name);
+                        lines.push(line);
                         None
                     };
                     // Words to pick out: the search, or else one's own name.
                     let (word, word_style) = if hits.contains(id) { (query, if here == Some(*id) { found_here() } else { found() }) }
                         else if mention { (nick.unwrap_or_default(), found()) } else { ("", plain()) };
+                    let part = match &picked { Some(Picked::Text(picked, part)) if picked == id => Some(part), _ => None };
+                    let word_style = if part.is_some() { current() } else { word_style };
+                    let mut base = 0;
                     for text in body.split('\n') {
-                        let words = occurrences(text, word);
+                        let from = base;
+                        base += text.len() + 1;
+                        let words = match part {
+                            Some(part) => vec![part.start.saturating_sub(from).min(text.len())..part.end.saturating_sub(from).min(text.len())],
+                            None => occurrences(text, word),
+                        };
                         for range in wrap(text, columns.saturating_sub(indent)) {
                             let mut line = first.take().unwrap_or_else(|| Line::new(&" ".repeat(indent), plain()));
+                            let (column, shown) = (line.width(), from + range.start..from + range.end);
                             push_body(&mut line, text, range, if mention { warning() } else { plain() }, &words, word_style);
+                            line.targets.push((column..usize::MAX, Target::Text(*id, shown)));
                             lines.push(line);
                         }
                     }
@@ -444,10 +502,12 @@ impl View {
                         // One color for the whole row: parts in colors of
                         // their own are hard to read on a background.
                         let line = if mark { line.restyle(|_| current()) } else if chosen { line.restyle(|_| selected()) } else { line };
-                        rows.push(Row { line, id: Some(*id), image: None });
+                        rows.push(Row { line: line.to(Target::Entry(*id)), id: Some(*id), image: None });
                     }
-                    for picture in self.images.pictures(state, body, columns.saturating_sub(indent), None) {
-                        rows.extend((0..picture.rows()).map(|row| Row { line: Line::default(), id: Some(*id), image: Some((picture.clone(), row, indent)) }));
+                    for (index, picture) in self.images.pictures(state, body, columns.saturating_sub(indent), None).into_iter().enumerate() {
+                        let mut line = Line::default();
+                        line.targets.push((indent..indent + picture.columns(), Target::Picture { id: *id, index }));
+                        rows.extend((0..picture.rows()).map(|row| Row { line: line.clone(), id: Some(*id), image: Some((picture.clone(), row, indent)) }));
                     }
                 }
             }
@@ -456,7 +516,7 @@ impl View {
     }
 
     fn sidebar(&self, state: &Snack, height: usize) -> Vec<Line> {
-        let mut lines = vec![Line::new(" ROOMS", faint())];
+        let mut lines = vec![Line::new(" ROOMS", faint()).then("  + join", faint()).to(Target::JoinRoom)];
         let mut active = 0;
         let entry = |title: &str, sign: &str, selected: bool, unread: bool| {
             let style = if selected { current() } else if unread { bold() } else { plain() };
@@ -465,23 +525,23 @@ impl View {
         for (index, room) in state.rooms.iter().enumerate() {
             let selected = state.active == Some(Selection::Room(index));
             if selected { active = lines.len(); }
-            lines.push(entry(&room.title, "#", selected, room.unread));
+            lines.push(entry(&room.title, "#", selected, room.unread).to(Target::Room(room.jid.clone())));
         }
         for jid in state.unopened_room_jids() {
             let (sign, style) = match state.room_connections.get(jid) {
                 Some(RoomConnection::Failed(_)) => (" ! ", danger()),
                 _ => (" … ", faint()),
             };
-            lines.push(Line::new(sign, style).then(jid, style));
+            lines.push(Line::new(sign, style).then(jid, style).to(Target::Unopened(jid.to_string())));
         }
         lines.push(Line::default());
         lines.push(Line::new(" DIRECT MESSAGES", faint()));
         for (index, chat) in state.chats.iter().enumerate() {
             let selected = state.active == Some(Selection::Chat(index));
             if selected { active = lines.len(); }
-            lines.push(entry(&chat.title, "", selected, chat.unread));
+            lines.push(entry(&chat.title, "", selected, chat.unread).to(Target::Chat(chat.jid.clone())));
         }
-        if !state.earlier_chats.is_empty() { lines.push(Line::new(&format!(" {} earlier (Ctrl-K)", state.earlier_chats.len()), faint())); }
+        if !state.earlier_chats.is_empty() { lines.push(Line::new(&format!(" {} earlier (Ctrl-K)", state.earlier_chats.len()), faint()).to(Target::Actions("reopen "))); }
         // Keep the open conversation in view in a long list.
         let first = (active + 2).saturating_sub(height).min(lines.len().saturating_sub(height));
         lines.split_off(first)
@@ -493,11 +553,11 @@ impl View {
         let presence = if state.reconnecting { " (reconnecting…)" } else { "" };
         let hint = if self.palette.is_some() { "Up/Down choose · Enter run · Esc back" }
             else { match focus(state, self) {
-                Focus::Browse if self.viewing.is_some() => "Left/Right other images · Esc back",
+                Focus::Browse if self.viewing.is_some() => "Left/Right other images · Click or Esc back",
                 Focus::Browse => "Up/Down move · Space select · C copy · R quote · O link · V image · Esc done",
                 Focus::Find => "Enter next · Up/Down previous/next · Esc close",
                 Focus::Composer if backlog(state).is_some_and(|log| !log.anchored_bottom()) => "Scrolled back · Esc newest · Ctrl-K actions",
-                Focus::Composer => "Ctrl-K actions · Ctrl-F find · Ctrl-Up browse · Ctrl-Q quit",
+                Focus::Composer => "Ctrl-K actions · Ctrl-F find · Ctrl-P browse · Ctrl-Q quit",
                 _ => "Ctrl-K actions · Ctrl-Q quit",
             } };
         let left = format!(" {who}{presence}  ");
@@ -547,6 +607,7 @@ fn push_body(line: &mut Line, text: &str, range: Range<usize>, style: Style, wor
         let (start, end) = (at.max(range.start), (at + part.len()).min(range.end));
         at += part.len();
         let style = if link { color(Color::Cyan).attribute(Attribute::Underlined) } else { style };
+        let first_column = line.width();
         let mut from = start;
         for word in words {
             let (first, last) = (word.start.max(from), word.end.min(end));
@@ -556,6 +617,7 @@ fn push_body(line: &mut Line, text: &str, range: Range<usize>, style: Style, wor
             from = last;
         }
         if from < end { line.push(&text[from..end], style); }
+        if link && start < end { line.targets.push((first_column..line.width(), Target::Link(part.to_string()))); }
     }
 }
 
@@ -580,18 +642,26 @@ fn event_text(kind: &EventKind, nick: &str) -> String {
     }
 }
 
-fn header(state: &Snack, columns: usize) -> Vec<Line> {
+/// The conversation's title between the buttons for the side lists.
+fn header(state: &Snack, layout: &Layout) -> Vec<Line> {
+    let columns = layout.center;
+    // The arrows point to where the list goes.
+    let mut title = Line::default();
+    title.push_target(if layout.sidebar > 0 { "[«]" } else { "[»]" }, faint(), Target::Sidebar);
+    title.push(" ", plain());
     let mut lines = Vec::new();
     match state.active {
         Some(Selection::Room(index)) => {
             let room = &state.rooms[index];
             let topic = room.topic.split_whitespace().collect::<Vec<_>>().join(" ");
-            lines.push(Line::new(&format!("#{}  ", room.title), bold()).then(&topic, faint()));
+            let mut title = title.then(&format!("#{}  ", room.title), bold()).then(&topic, faint()).fit(columns.saturating_sub(4)).then(" ", plain());
+            title.push_target(if layout.members > 0 { "[»]" } else { "[«]" }, faint(), Target::Members);
+            lines.push(title);
             for notice in crate::ui::chat::privacy_notices(room.privacy) { lines.extend(paragraph(notice, columns, warning())); }
         }
         Some(Selection::Chat(index)) => {
             let chat = &state.chats[index];
-            lines.push(Line::new(&format!("{}  ", chat.title), bold()).then(&chat.jid, faint()));
+            lines.push(title.then(&format!("{}  ", chat.title), bold()).then(&chat.jid, faint()));
         }
         None => {}
     }
@@ -611,9 +681,9 @@ fn members(state: &Snack, height: usize) -> Vec<Line> {
             Some("dnd") => (danger(), plain()),
             _ => (color(Color::Green), plain()),
         };
-        lines.push(Line::new(" ● ", dot).then(&user.name, style));
+        lines.push(Line::new(" ● ", dot).then(&user.name, style).to(Target::Person(user.name.clone())));
     }
-    if fits < users.len() { lines.push(Line::new(&format!("   {} more", users.len() - fits), faint())); }
+    if fits < users.len() { lines.push(Line::new(&format!("   {} more", users.len() - fits), faint()).to(Target::Actions("message "))); }
     lines
 }
 
