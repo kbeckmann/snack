@@ -4,14 +4,15 @@
 //! same tokio executor and with iced's own task and subscription runtime, but
 //! without a window, GPU or display server. Only drawing (view.rs) and keys
 //! (input.rs) are its own.
+mod image;
 mod input;
+mod term;
 mod text;
 mod view;
 
-use std::io::{IsTerminal, Write};
+use std::io::IsTerminal;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use crossterm::event::{self, Event};
-use crossterm::{clipboard::CopyToClipboard, execute, terminal};
 use iced::advanced::widget::operation::{Operation, Outcome, Scrollable};
 use iced::futures::{FutureExt, StreamExt, channel::mpsc};
 use iced::widget::{Id, scrollable::{AbsoluteOffset, RelativeOffset}};
@@ -19,44 +20,35 @@ use iced::{Rectangle, Size, Vector};
 use iced_winit::runtime::{Action, clipboard, futures::Runtime, task, window};
 
 use crate::{Message, Snack};
+use term::Event;
 use view::View;
 
-/// What the terminal reports.
-enum Input {
-    Terminal(Event),
-    /// The terminal is gone or the process was asked to stop.
-    HangUp,
-}
+/// Whether the terminal was asked to tell Shift-Enter from Enter.
+static KEYS_PUSHED: AtomicBool = AtomicBool::new(false);
 
 /// Puts the terminal in full-screen mode, and back when dropped.
-struct Screen { enhanced: bool }
+struct Screen;
 
 impl Screen {
     fn enter() -> std::io::Result<Self> {
-        terminal::enable_raw_mode()?;
+        term::enable_raw_mode()?;
         // From here on, dropping it restores the terminal after a failure too.
-        let mut screen = Self { enhanced: false };
-        execute!(std::io::stdout(), terminal::EnterAlternateScreen, event::EnableBracketedPaste, event::EnableFocusChange)?;
-        // Lets terminals that can tell Shift-Enter from Enter do so.
-        if terminal::supports_keyboard_enhancement().unwrap_or(false) {
-            screen.enhanced = execute!(std::io::stdout(),
-                event::PushKeyboardEnhancementFlags(event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)).is_ok();
-        }
+        let screen = Self;
+        term::print(term::ENTER)?;
+        // Terminals without the protocol do not answer.
+        if cfg!(unix) { term::print(term::QUERY_KEYS)?; }
         Ok(screen)
     }
 }
 
 impl Drop for Screen {
-    fn drop(&mut self) {
-        if self.enhanced { let _ = execute!(std::io::stdout(), event::PopKeyboardEnhancementFlags); }
-        restore();
-    }
+    fn drop(&mut self) { restore(); }
 }
 
 fn restore() {
-    let _ = execute!(std::io::stdout(), event::DisableFocusChange, event::DisableBracketedPaste,
-        terminal::LeaveAlternateScreen, crossterm::cursor::Show);
-    let _ = terminal::disable_raw_mode();
+    if KEYS_PUSHED.swap(false, Ordering::Relaxed) { let _ = term::print(term::POP_KEYS); }
+    let _ = term::print(term::LEAVE);
+    term::disable_raw_mode();
 }
 
 /// Reports a panic after leaving full-screen mode, where it can be read.
@@ -71,21 +63,6 @@ fn report_panics() {
     }));
 }
 
-/// Stops the ordinary way, saving drafts, when the terminal window is closed.
-#[cfg(unix)]
-async fn hang_up(input: tokio::sync::mpsc::UnboundedSender<Input>) {
-    use tokio::signal::unix::{SignalKind, signal};
-    let (Ok(mut hangup), Ok(mut terminate)) = (signal(SignalKind::hangup()), signal(SignalKind::terminate())) else {
-        log::warn!("Cannot watch for the terminal closing");
-        return;
-    };
-    tokio::select! { _ = hangup.recv() => {}, _ = terminate.recv() => {} }
-    let _ = input.send(Input::HangUp);
-}
-
-#[cfg(not(unix))]
-async fn hang_up(_input: tokio::sync::mpsc::UnboundedSender<Input>) {}
-
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err("--tui needs an interactive terminal".into());
@@ -94,25 +71,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new(<crate::Executor as iced::Executor>::new()?, sender);
     let (mut state, startup) = runtime.enter(Snack::new);
     state.terminal = true;
+    state.images = term::true_color();
     if let Some(stream) = task::into_stream(startup) { runtime.run(stream); }
 
     report_panics();
     let _screen = Screen::enter()?;
     let (input, mut inputs) = tokio::sync::mpsc::unbounded_channel();
-    runtime.enter(|| tokio::spawn(hang_up(input.clone())));
-    // Reading blocks, so it has a thread, which ends with the process.
-    std::thread::Builder::new().name("snack-keys".into()).spawn(move || loop {
-        match event::read() {
-            Ok(event) => if input.send(Input::Terminal(event)).is_err() { break; },
-            Err(error) => {
-                log::warn!("Cannot read from the terminal: {error}");
-                let _ = input.send(Input::HangUp);
-                break;
-            }
-        }
-    })?;
+    term::listen(move |event| { let _ = input.send(event); })?;
 
-    let mut view = View::new(&state, terminal::size()?);
+    let mut view = View::new(&state, term::size()?);
     let mut hung_up = false;
     loop {
         runtime.track(iced::advanced::subscription::into_recipes(runtime.enter(|| state.subscription().map(Action::Output))));
@@ -129,11 +96,16 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         for _ in 0..200 {
             let Some(event) = next.take() else { break; };
             let messages = match event {
-                Next::Input(Input::Terminal(event)) => view.input(&mut state, event),
-                Next::Input(Input::HangUp) => {
+                                // Stops the ordinary way, saving drafts.
+                Next::Input(Event::HangUp) => {
                     hung_up = true;
                     vec![Message::WindowCloseRequested(view.window)]
                 }
+                Next::Input(Event::KeyProtocol) => {
+                    if !KEYS_PUSHED.swap(true, Ordering::Relaxed) { term::print(term::PUSH_KEYS)?; }
+                    Vec::new()
+                }
+                Next::Input(event) => view.input(&mut state, event),
                 Next::Action(Action::Window(window::Action::Close(_)) | Action::Exit) => return Ok(()),
                 Next::Action(action) => perform(&state, &mut view, action)?,
             };
@@ -156,7 +128,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-enum Next { Input(Input), Action(Action<Message>) }
+enum Next { Input(Event), Action(Action<Message>) }
 
 /// Carries out what `update` asked its window for.
 fn perform(state: &Snack, view: &mut View, action: Action<Message>) -> std::io::Result<Vec<Message>> {
@@ -165,12 +137,12 @@ fn perform(state: &Snack, view: &mut View, action: Action<Message>) -> std::io::
         Action::Output(Message::SetDockIcon) => {}
         Action::Output(Message::ActivateWindow) => {
             view.notice = Some("Snack was started again. It is already running here.".into());
-            std::io::stdout().write_all(b"\x07")?;
+            term::print("\x07")?;
         }
         Action::Output(message) => return Ok(vec![message]),
         Action::Widget(operation) => operate(state, view, operation),
         Action::Clipboard(clipboard::Action::Write { contents, .. }) => {
-            execute!(std::io::stdout(), CopyToClipboard::to_clipboard_from(contents))?;
+            term::print(&term::copy(&contents))?;
             view.notice = Some("Copied.".into());
         }
         // Dropping a request's channel ends the task that made it.

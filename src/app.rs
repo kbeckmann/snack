@@ -350,8 +350,10 @@ pub struct Snack
     pub(crate) animations: std::collections::HashMap<String, crate::ui::animation::Animation>,
     pub(crate) animated_in_view: bool,
     // Shown in a terminal (see crate::tui), which draws text itself: no
-    // image previews are fetched and no body editors are kept.
+    // body editors are kept and images stay still.
     pub(crate) terminal: bool,
+    // Whether linked images are fetched and shown.
+    pub(crate) images: bool,
 }
 
 impl Snack
@@ -482,6 +484,7 @@ impl Snack
             animations: std::collections::HashMap::new(),
             animated_in_view: false,
             terminal: false,
+            images: true,
         }
     }
 
@@ -572,6 +575,7 @@ impl Snack
             animations: std::collections::HashMap::new(),
             animated_in_view: false,
             terminal: false,
+            images: true,
         };
 
         // Use the same guarded path at startup and after the keyring unlocks.

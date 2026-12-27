@@ -1122,7 +1122,7 @@ impl Snack
     // when the conversation or its messages change.
     fn request_previews(&mut self) -> Task<Message>
     {
-        if self.terminal { return Task::none(); }
+        if !self.images { return Task::none(); }
         let Some(backlog) = self.active_backlog() else { return Task::none(); };
         let Some(jid) = self.active_conv_jid() else { return Task::none(); };
         let messages = backlog.messages();
@@ -2461,7 +2461,9 @@ impl Snack
         match message
         {
             Message::Ignore => {}
-            Message::PreviewReady { url, preview } => {
+            Message::PreviewReady { url, mut preview } => {
+                // The terminal shows the first frame; the others only take memory.
+                if self.terminal && let crate::media::Preview::Ready { frames, .. } = &mut preview { *frames = None; }
                 if let crate::media::Preview::Ready { frames: Some(frames), .. } = &preview {
                     self.animations.insert(url.clone(), crate::ui::animation::Animation::new(frames));
                 }

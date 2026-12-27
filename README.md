@@ -67,12 +67,12 @@ On macOS, Home/End and Page Up/Down scroll without moving the caret.
 | Join a room | Ctrl-N |
 | Find; previous / next match; all rooms | Ctrl-F; Up / Down; Tab |
 | Scroll; back to the newest message | Page Up / Page Down; Escape |
-| Browse messages | Ctrl-Up, then Up/Down, Space selects, C copies, R quotes, O opens a link, Escape leaves |
+| Browse messages | Ctrl-Up, then Up/Down, Space selects, C copies, R quotes, O opens a link, V views an image, Escape leaves |
 | Delete word / to line start; undo / redo | Ctrl-W / Ctrl-U; Ctrl-Z / Ctrl-Y |
 | Redraw / quit | Ctrl-L / Ctrl-Q or Ctrl-C |
 
 - Ctrl-W deletes a word here. Close a direct conversation from Ctrl-K.
-- Links are not fetched for image previews.
+- Images show below their message where the terminal has 24-bit color (`COLORTERM=truecolor`); V in browse mode shows one full size. GIFs stay still. As in the window, the linked server sees your IP address; `NO_COLOR=1` turns images and colors off.
 - Desktop notifications need a terminal that reports focus. In tmux: `set -g focus-events on`.
 - Copying uses the terminal's clipboard (OSC 52). In tmux: `set -g set-clipboard on`.
 - Log lines are dropped unless stderr is redirected: `snack --tui 2>snack.log`.
@@ -127,7 +127,7 @@ hostname and handshake checks still run, and each acceptance logs a warning. See
 
 ## Dependencies
 
-- Only foundational, widely used crates: iced, tokio, rustls and ring, image, serde, chrono, crossterm.
+- Only foundational, widely used crates: iced, tokio, rustls and ring, image, serde, chrono.
 - SQLite is built from `vendor/sqlite`. Small helpers are our own code.
 - Some crates are vendored, with our patches and fixes backported from iced 0.15.
 - [docs/dependencies.md](docs/dependencies.md): every package and why it is there.

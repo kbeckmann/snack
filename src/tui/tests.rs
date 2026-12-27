@@ -1,5 +1,5 @@
 use super::*;
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use crate::tui::term::{Event, KeyCode, KeyEvent, KeyModifiers};
 
 /// What the terminal would show, as rows of text.
 fn grid(view: &View, state: &Snack) -> Vec<String> {
@@ -49,6 +49,7 @@ fn chat(jid: &str, bodies: &[&str]) -> crate::room::chat::Chat {
 fn connected(bodies: &[&str]) -> (Snack, View) {
     let mut state = Snack::test_state();
     state.terminal = true;
+    state.images = false;
     state.state = AppState::Connected;
     state.connected_jid = Some("me@example.org/device".into());
     state.chats = vec![chat("alice@example.org", bodies), chat("bob@example.org", &["from bob"])];
@@ -258,4 +259,62 @@ fn links_are_not_fetched_for_previews() {
     let (mut state, mut view) = connected(&["https://example.org/a.png"]);
     key(&mut state, &mut view, KeyCode::Char('x'));
     assert!(state.previews.is_empty() && state.body_editors.is_empty());
+}
+
+/// The rows with their styling, without the cursor movements.
+fn styled(view: &View, state: &Snack) -> String { view.screen(state).0.join("\n") }
+
+#[test]
+fn what_is_highlighted_stands_out() {
+    let (mut state, mut view) = connected(&["one Needle, two needles", "hello ME: look", "plain"]);
+    // Searching picks out the words in any case.
+    state.find = Some(crate::app::FindState {
+        query: "needle".into(),
+        matches: vec![crate::app::FindMatch { conversation: "alice@example.org".into(), id: 1, received: chrono::Utc::now() }],
+        ..Default::default()
+    });
+    let screen = styled(&view, &state);
+    assert_eq!((screen.matches("48;5;10mNeedle\u{1b}").count(), screen.matches("48;5;10mneedle\u{1b}").count()), (1, 1), "{screen:?}");
+    state.find = None;
+    // One's own name.
+    assert!(styled(&view, &state).contains("48;5;11mME\u{1b}"));
+    // The browsed message is one bar, without other colors inside.
+    press(&mut state, &mut view, KeyCode::Up, KeyModifiers::CONTROL);
+    assert!(styled(&view, &state).contains("48;5;4mplain\u{1b}"));
+    key(&mut state, &mut view, KeyCode::Char(' '));
+    key(&mut state, &mut view, KeyCode::Up);
+    assert!(styled(&view, &state).contains("48;5;8mplain\u{1b}"));
+}
+
+#[test]
+fn images_show_below_their_message_and_full_size() {
+    let url = "https://example.org/a.png";
+    let (mut state, mut view) = connected(&[url, "after"]);
+    let file = std::env::temp_dir().join(format!("snack-tui-{}.png", crate::uuid::Uuid::new_v4()));
+    ::image::RgbImage::from_pixel(200, 100, ::image::Rgb([1, 2, 3])).save(&file).unwrap();
+    let preview = crate::media::Preview::Ready { path: file.clone().into(), thumb: file.clone().into(), width: 200, height: 100, frames: None };
+    let before = view.measure(&state).0;
+    // Known already, so nothing is fetched.
+    state.previews.insert(url.into(), preview);
+    state.images = true;
+    // Fitted into what is left beside the name.
+    let columns = grid(&view, &state).iter().map(|row| row.matches('▀').count()).max().unwrap();
+    let rows = grid(&view, &state).iter().filter(|row| row.contains('▀')).count();
+    assert_eq!((columns, rows, view.measure(&state).0 - before), (60, 15, 15));
+    assert!(shows(&view, &state, "after"));
+    press(&mut state, &mut view, KeyCode::Up, KeyModifiers::CONTROL);
+    key(&mut state, &mut view, KeyCode::Char('v'));
+    assert!(view.viewing.is_none() && view.notice.is_some());
+    key(&mut state, &mut view, KeyCode::Up);
+    key(&mut state, &mut view, KeyCode::Char('v'));
+    assert!(view.viewing == Some(0) && !shows(&view, &state, "after"));
+    let columns = grid(&view, &state).iter().map(|row| row.matches('▀').count()).max().unwrap();
+    assert!(columns > 60 || columns == view.size.0 - 25, "{columns}");
+    for size in [(1, 1), (3, 2), (46, 5), (200, 60)] {
+        send(&mut state, &mut view, Event::Resize(size.0, size.1));
+        view.screen(&state);
+    }
+    key(&mut state, &mut view, KeyCode::Esc);
+    assert!(view.viewing.is_none() && view.mark.is_some());
+    std::fs::remove_file(&file).unwrap();
 }

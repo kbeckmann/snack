@@ -1,7 +1,7 @@
 //! Keys, and the Ctrl-K list of actions, for the terminal interface.
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use iced::widget::text_editor::{Action, Edit, Motion, Position};
 
+use super::term::{Event, KeyCode, KeyEvent, KeyModifiers};
 use super::text::{offset_at, width};
 use super::view::{View, backlog, caret_row, composer_rows};
 use crate::app::{AppState, RoomConnection, Selection};
@@ -110,7 +110,7 @@ impl Palette {
             let context = state.composer_id;
             if state.active.is_some() && !state.join_panel_visible() {
                 add("Find in messages (Ctrl-F)".into(), Message::ToggleFind);
-                items.push(Item { label: "Browse messages: select, copy, quote, open links (Ctrl-Up)".into(), choice: Choice::Browse });
+                items.push(Item { label: "Browse messages: select, copy, quote, open links, view images (Ctrl-Up)".into(), choice: Choice::Browse });
             }
             let mut add = |label: String, message: Message| items.push(Item { label, choice: Choice::Send(message) });
             if !state.join_panel_visible() {
@@ -207,11 +207,12 @@ impl View {
             Event::FocusGained => vec![Message::WindowFocused],
             Event::FocusLost => vec![Message::WindowUnfocused],
             Event::Paste(text) => self.paste(state, &text),
-            Event::Key(key) if key.kind != KeyEventKind::Release => {
+            Event::Key(key) => {
                 self.notice = None;
                 self.key(state, key)
             }
-            _ => Vec::new(),
+            // The main loop's business.
+            Event::KeyProtocol | Event::HangUp => Vec::new(),
         }
     }
 
@@ -264,6 +265,15 @@ impl View {
             KeyCode::Char('q' | 'c') if control && !alt => return vec![Message::WindowCloseRequested(self.window)],
             KeyCode::Char('l') if control && !alt => { self.refresh(); return Vec::new(); }
             _ => {}
+        }
+        if let (Some(index), Some(id)) = (self.viewing, self.mark) {
+            let count = super::image::count(state, id).max(1);
+            self.viewing = match key.code {
+                KeyCode::Right | KeyCode::Down | KeyCode::Tab => Some((index + 1) % count),
+                KeyCode::Left | KeyCode::Up | KeyCode::BackTab => Some((index + count - 1) % count),
+                _ => None,
+            };
+            return Vec::new();
         }
         if state.session_is_draining() { return Vec::new(); }
         if self.palette.is_some() { return self.palette_key(state, key); }
@@ -399,6 +409,11 @@ impl View {
             KeyCode::Down | KeyCode::Char('j') => self.browse(state, true),
             KeyCode::Char(' ') => vec![transcript(TranscriptAction::Select(id))],
             KeyCode::Char('c' | 'y') => self.copy(state),
+            KeyCode::Char('v') => {
+                if super::image::count(state, id) > 0 { self.viewing = Some(0); }
+                else { self.notice = Some(if state.images { "This message has no image." } else { "Images need a terminal with 24-bit color." }.into()); }
+                Vec::new()
+            }
             KeyCode::Char('r') => { self.mark = None; vec![transcript(TranscriptAction::Quote(id))] }
             KeyCode::Char('o') | KeyCode::Enter => {
                 let mut links: Vec<String> = backlog(state).into_iter().flat_map(|log| log.messages()).filter_map(|entry| match entry {

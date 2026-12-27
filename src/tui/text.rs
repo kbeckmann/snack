@@ -1,9 +1,9 @@
 //! Styled terminal text: cleaning, measuring, wrapping and clipping.
-use std::fmt::Write;
 use std::ops::Range;
 
-use crossterm::style::{Attribute, Color, ContentStyle, Stylize};
 use unicode_width::UnicodeWidthChar;
+
+use super::term::{Attribute, Color, Style};
 
 /// What a character looks like on screen. Everything shown can come from
 /// other people, so nothing that a terminal would act on may pass: control
@@ -66,25 +66,25 @@ pub fn offset_at(text: &str, column: usize) -> usize {
 
 /// One screen line of styled text.
 #[derive(Debug, Clone, Default)]
-pub struct Line(Vec<(ContentStyle, String)>);
+pub struct Line(Vec<(Style, String)>);
 
 impl Line {
-    pub fn new(text: &str, style: ContentStyle) -> Self { Self::default().then(text, style) }
+    pub fn new(text: &str, style: Style) -> Self { Self::default().then(text, style) }
 
-    pub fn then(mut self, text: &str, style: ContentStyle) -> Self {
+    pub fn then(mut self, text: &str, style: Style) -> Self {
         self.push(text, style);
         self
     }
 
     /// The only way in, so all text is cleaned.
-    pub fn push(&mut self, text: &str, style: ContentStyle) {
+    pub fn push(&mut self, text: &str, style: Style) {
         self.0.push((style, text.chars().filter_map(shown).collect()));
     }
 
     pub fn width(&self) -> usize { self.0.iter().map(|(_, text)| width(text)).sum() }
 
     /// Applies a change to every part, e.g. to highlight the line.
-    pub fn restyle(mut self, change: impl Fn(ContentStyle) -> ContentStyle) -> Self {
+    pub fn restyle(mut self, change: impl Fn(Style) -> Style) -> Self {
         for (style, _) in &mut self.0 { *style = change(*style); }
         self
     }
@@ -94,13 +94,13 @@ impl Line {
         let mut left = columns;
         for (style, text) in &self.0 {
             let end = offset_at(text, left);
-            if end > 0 { let _ = write!(out, "{}", style.apply(&text[..end])); }
+            if end > 0 { style.write(&text[..end], out); }
             left -= width(&text[..end]);
             if end < text.len() { break; }
         }
         let style = self.0.last().map(|(style, _)| *style).unwrap_or_default();
         // Underlined padding would look like a very long link.
-        let _ = write!(out, "{}", style.attribute(Attribute::NoUnderline).apply(" ".repeat(left)));
+        style.attribute(Attribute::NoUnderline).write(&" ".repeat(left), out);
     }
 
     #[cfg(test)]
@@ -108,17 +108,25 @@ impl Line {
 }
 
 /// Wraps text with line breaks into styled lines.
-pub fn paragraph(text: &str, columns: usize, style: ContentStyle) -> Vec<Line> {
+pub fn paragraph(text: &str, columns: usize, style: Style) -> Vec<Line> {
     text.split('\n').flat_map(|line| wrap(line, columns).into_iter().map(|row| Line::new(line[row].trim_end(), style)).collect::<Vec<_>>()).collect()
 }
 
 // The terminal's own sixteen colors, so Snack follows its theme.
-pub fn plain() -> ContentStyle { ContentStyle::new() }
-pub fn color(color: Color) -> ContentStyle { ContentStyle::new().with(color) }
-pub fn faint() -> ContentStyle { color(Color::DarkGrey) }
-pub fn bold() -> ContentStyle { ContentStyle::new().bold() }
-pub fn danger() -> ContentStyle { color(Color::Red) }
-pub fn warning() -> ContentStyle { color(Color::Yellow) }
+pub fn plain() -> Style { Style::default() }
+pub fn color(color: Color) -> Style { Style::default().with(color) }
+pub fn faint() -> Style { color(Color::DarkGrey) }
+pub fn bold() -> Style { Style::default().bold() }
+pub fn danger() -> Style { color(Color::Red) }
+pub fn warning() -> Style { color(Color::Yellow) }
+/// The row the keyboard is on, and the open conversation.
+pub fn current() -> Style { color(Color::White).on(Color::DarkBlue).bold() }
+/// Messages selected for copying.
+pub fn selected() -> Style { color(Color::White).on(Color::DarkGrey) }
+/// Words that were searched for, and one's own name.
+pub fn found() -> Style { color(Color::Black).on(Color::Yellow).bold() }
+/// The search hit one is at.
+pub fn found_here() -> Style { color(Color::Black).on(Color::Green).bold() }
 
 #[cfg(test)]
 mod tests {

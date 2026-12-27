@@ -21,10 +21,8 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 # The vendored copy (see [patch.crates-io]) also passes trackpad gesture
 # details through to Snack.
 iced_winit = "0.14.0"
-# "signal" lets the terminal interface save drafts when its window closes.
-tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "signal"] }
-# The terminal interface (src/tui): raw mode, keys, and character widths.
-crossterm = { version = "0.29.0", default-features = false, features = ["events", "bracketed-paste", "windows", "osc52"] }
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+# Character widths in the terminal interface (src/tui).
 unicode-width = "0.2.3"
 chrono = "0.4.45"
 log = "0.4.33"
@@ -63,6 +61,10 @@ features = [
 version = "27.0.1"
 default-features = false
 features = ["std", "wgsl", "vulkan", "gles"]
+
+# Raw mode and signals for the terminal interface (src/tui/term).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.5"
