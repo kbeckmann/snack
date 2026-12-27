@@ -17,6 +17,7 @@ mod room;
 mod sqlite;
 mod storage;
 mod text;
+mod tui;
 mod subscription;
 mod ui;
 mod update;
@@ -35,12 +36,21 @@ pub use message::Message;
 
 fn main() -> Result<(), Box<dyn std::error::Error>>
 {
-    init_logging();
+    let tui = std::env::args().skip(1).any(|argument| argument == "--tui");
+    init_logging(tui);
     log::info!("Snack {} starting ({} build)", env!("CARGO_PKG_VERSION"),
         if cfg!(debug_assertions) { "debug" } else { "release" });
     // Keep the OS lock until the UI and its worker subscriptions have stopped.
     // A secondary launch only requests activation; it never loads user state.
-    let Some(_instance) = instance::acquire()? else { return Ok(()); };
+    let Some(_instance) = instance::acquire()? else {
+        if tui { return Err("Snack is already running with this profile. Quit it first.".into()); }
+        return Ok(());
+    };
+    if tui {
+        #[cfg(windows)]
+        { windows_shell::start(); windows_shell::open_console()?; }
+        return tui::run();
+    }
     hang_watch::start();
     // Before the window opens, so its taskbar button carries Snack's app ID.
     #[cfg(windows)]
@@ -78,8 +88,11 @@ pub(crate) fn set_macos_dock_icon()
 
 /// Default to `debug` for snack + libxmpp when built without
 /// optimisations (i.e. `cargo run`). `RUST_LOG`, when set, always wins.
-fn init_logging()
+fn init_logging(tui: bool)
 {
+    // Log lines would write over the terminal interface. They are kept when
+    // stderr goes elsewhere: snack --tui 2>snack.log
+    if tui && std::io::IsTerminal::is_terminal(&std::io::stderr()) { return; }
     let default_filter = if cfg!(debug_assertions)
     {
         "snack=debug,xmpp=debug,info"

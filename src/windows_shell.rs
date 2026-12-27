@@ -58,6 +58,14 @@ pub fn start()
     if let Err(error) = spawned { log::warn!("Could not start the shortcut thread: {error}"); }
 }
 
+/// Opens a console window for the terminal interface. Snack is built as a
+/// windowed program, which starts without one, and the shell that started it
+/// does not wait for it, so the two cannot share a console.
+pub fn open_console() -> std::result::Result<(), String>
+{
+    unsafe { windows::Win32::System::Console::AllocConsole() }.map_err(|error| format!("Could not open a console window: {error}"))
+}
+
 /// COM for the calling thread, released when dropped.
 struct Com(bool);
 
