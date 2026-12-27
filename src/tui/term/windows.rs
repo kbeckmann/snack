@@ -6,9 +6,9 @@ use std::sync::Mutex;
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Console::{
-    CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT,
+    CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, ENABLE_ECHO_INPUT, ENABLE_EXTENDED_FLAGS, ENABLE_LINE_INPUT, ENABLE_MOUSE_INPUT, ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT, ENABLE_QUICK_EDIT_MODE,
     ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT, FOCUS_EVENT, GetConsoleMode, GetConsoleScreenBufferInfo, INPUT_RECORD, KEY_EVENT,
-    KEY_EVENT_RECORD, LEFT_ALT_PRESSED, LEFT_CTRL_PRESSED, RIGHT_ALT_PRESSED, RIGHT_CTRL_PRESSED, ReadConsoleInputW, SHIFT_PRESSED,
+    KEY_EVENT_RECORD, LEFT_ALT_PRESSED, LEFT_CTRL_PRESSED, MOUSE_EVENT, MOUSE_WHEELED, RIGHT_ALT_PRESSED, RIGHT_CTRL_PRESSED, ReadConsoleInputW, SHIFT_PRESSED,
     SetConsoleMode, WINDOW_BUFFER_SIZE_EVENT,
 };
 
@@ -37,10 +37,11 @@ pub fn enable_raw_mode() -> Result<()> {
     if original.is_some() { return Ok(()); }
     let (input, output) = (open("CONIN$")?, open("CONOUT$")?);
     let before = (mode(&input)?, mode(&output)?);
-    let cooked = ENABLE_LINE_INPUT.0 | ENABLE_ECHO_INPUT.0 | ENABLE_PROCESSED_INPUT.0;
+    // Quick edit keeps the mouse to the console.
+    let cooked = ENABLE_QUICK_EDIT_MODE.0 | ENABLE_LINE_INPUT.0 | ENABLE_ECHO_INPUT.0 | ENABLE_PROCESSED_INPUT.0;
     set_mode(&output, CONSOLE_MODE(before.1.0 | ENABLE_PROCESSED_OUTPUT.0 | ENABLE_VIRTUAL_TERMINAL_PROCESSING.0))?;
     *original = Some(before);
-    set_mode(&input, CONSOLE_MODE(before.0.0 & !cooked | ENABLE_WINDOW_INPUT.0))
+    set_mode(&input, CONSOLE_MODE(before.0.0 & !cooked | ENABLE_WINDOW_INPUT.0 | ENABLE_MOUSE_INPUT.0 | ENABLE_EXTENDED_FLAGS.0))
 }
 
 pub fn disable_raw_mode() {
@@ -82,6 +83,11 @@ pub fn listen(report: impl Fn(Event) + Clone + Send + 'static) -> Result<()> {
                 let event = match u32::from(record.EventType) {
                     KEY_EVENT => key(unsafe { &record.Event.KeyEvent }, &mut surrogate).map(Event::Key),
                     FOCUS_EVENT => Some(if unsafe { record.Event.FocusEvent }.bSetFocus.as_bool() { Event::FocusGained } else { Event::FocusLost }),
+                    MOUSE_EVENT => {
+                        let mouse = unsafe { record.Event.MouseEvent };
+                        // The upper half is how far, negative toward the user.
+                        (mouse.dwEventFlags == MOUSE_WHEELED).then_some(Event::Wheel { up: (mouse.dwButtonState as i32) > 0 })
+                    }
                     WINDOW_BUFFER_SIZE_EVENT => size().ok().map(|(columns, rows)| Event::Resize(columns, rows)),
                     _ => None,
                 };

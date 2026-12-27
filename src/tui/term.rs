@@ -25,6 +25,8 @@ pub enum Event {
     #[cfg_attr(windows, allow(dead_code))]
     Paste(String),
     Resize(u16, u16),
+    /// One step of the mouse wheel.
+    Wheel { up: bool },
     FocusGained,
     FocusLost,
     /// The answer to `QUERY_KEYS`: the terminal can tell Shift-Enter from Enter.
@@ -130,10 +132,11 @@ pub fn true_color() -> bool {
         || std::env::var("TERM").is_ok_and(|value| value.ends_with("-direct")))
 }
 
-/// Full screen, pasted text in one piece, and focus reports. The mouse wheel
+/// Full screen, pasted text in one piece, focus reports, and the mouse (1000,
+/// in the 1006 format). Where the mouse is not reported anyway, the wheel
 /// must not arrive as arrow keys (1007), which bring back earlier messages.
-pub const ENTER: &str = "\x1b[?1049h\x1b[?2004h\x1b[?1004h\x1b[?1007s\x1b[?1007l";
-pub const LEAVE: &str = "\x1b[?1007r\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?25h";
+pub const ENTER: &str = "\x1b[?1049h\x1b[?2004h\x1b[?1004h\x1b[?1007s\x1b[?1007l\x1b[?1000h\x1b[?1006h";
+pub const LEAVE: &str = "\x1b[?1006l\x1b[?1000l\x1b[?1007r\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?25h";
 /// The kitty keyboard protocol: ask for it, turn it on, turn it off.
 pub const QUERY_KEYS: &str = "\x1b[?u";
 pub const PUSH_KEYS: &str = "\x1b[>1u";

@@ -213,6 +213,7 @@ impl View {
             }
             Event::FocusLost => vec![Message::WindowUnfocused],
             Event::Paste(text) => self.paste(state, &text),
+            Event::Wheel { up } => self.wheel(state, up),
             Event::Key(key) => {
                 self.notice = None;
                 self.key(state, key)
@@ -220,6 +221,18 @@ impl View {
             // The main loop's business.
             Event::KeyProtocol | Event::Redraw | Event::HangUp => Vec::new(),
         }
+    }
+
+    fn wheel(&mut self, state: &Snack, up: bool) -> Vec<Message> {
+        const LINES: isize = 3;
+        if state.session_is_draining() || self.viewing.is_some() { return Vec::new(); }
+        if let Some(palette) = &mut self.palette {
+            let last = palette.matches().len().saturating_sub(1);
+            palette.index = if up { palette.index.saturating_sub(1) } else { (palette.index + 1).min(last) };
+            return Vec::new();
+        }
+        if !matches!(focus(state, self), Focus::Composer | Focus::Browse | Focus::Find) { return Vec::new(); }
+        self.scroll_by(state, if up { LINES } else { -LINES })
     }
 
     fn paste(&mut self, state: &Snack, text: &str) -> Vec<Message> {

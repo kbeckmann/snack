@@ -351,3 +351,18 @@ fn up_brings_back_earlier_messages() {
     key(&mut state, &mut view, KeyCode::Down);
     assert_eq!(text(&state), "two\nlines!");
 }
+
+#[test]
+fn the_wheel_scrolls_and_leaves_the_draft_alone() {
+    let bodies: Vec<String> = (0..100).map(|index| format!("message {index}.")).collect();
+    let (mut state, mut view) = connected(&bodies.iter().map(String::as_str).collect::<Vec<_>>());
+    type_text(&mut state, &mut view, "draft");
+    send(&mut state, &mut view, Event::Wheel { up: true });
+    assert!(view.scroll == 3 && !shows(&view, &state, "message 99.") && !state.chats[0].anchored_bottom);
+    for _ in 0..2 { send(&mut state, &mut view, Event::Wheel { up: false }); }
+    assert!(view.scroll == 0 && shows(&view, &state, "message 99.") && state.chats[0].anchored_bottom);
+    assert_eq!(state.message_input.text().trim_end(), "draft");
+    control(&mut state, &mut view, 'k');
+    send(&mut state, &mut view, Event::Wheel { up: false });
+    assert!(view.palette.as_ref().unwrap().index == 1 && view.scroll == 0);
+}

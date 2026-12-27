@@ -85,6 +85,15 @@ fn sequence(buffer: &[u8]) -> Step {
     if !(0x40..=0x7e).contains(last) { return Step::More; }
     let parameters = std::str::from_utf8(parameters).unwrap_or("[");
     if parameters.starts_with('[') { return Step::Done(None); }
+    // The mouse: < button ; column ; row. Shift, Alt and Ctrl add 4, 8 and 16.
+    if let Some(mouse) = parameters.strip_prefix('<') {
+        let button = mouse.split(';').next().and_then(|button| button.parse::<u32>().ok()).map(|button| button & !(4 | 8 | 16));
+        return Step::Done(match (button, last) {
+            (Some(64), b'M') => Some(Event::Wheel { up: true }),
+            (Some(65), b'M') => Some(Event::Wheel { up: false }),
+            _ => None,
+        });
+    }
     if parameters.starts_with('?') { return Step::Done((*last == b'u').then_some(Event::KeyProtocol)); }
 
     // key[:shifted key] ; modifiers[:press, repeat or release]
@@ -197,6 +206,12 @@ mod tests {
         for ignored in [&b"\x1b[?62;22c"[..], b"\x1bOP", b"\x1b[15~", b"\x1b[[A", b"\x1b[57441;2u", b"\x1b[97;1:3u", b"\x1b[0u", b"\xff"] {
             assert_eq!(events(&[ignored, b"x"]), [Event::Key(KeyEvent::new(KeyCode::Char('x'), NONE))], "{ignored:?}");
         }
+    }
+
+    #[test]
+    fn the_wheel_is_told_from_clicks() {
+        let (up, down) = (Event::Wheel { up: true }, Event::Wheel { up: false });
+        assert_eq!(events(&[b"\x1b[<64;10;5M\x1b[<65;10;5M\x1b[<0;10;5M\x1b[<0;10;5m\x1b[<66;1;1M\x1b[<80;200;5M"]), [up.clone(), down, up]);
     }
 
     #[test]
