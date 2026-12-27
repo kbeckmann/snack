@@ -54,6 +54,30 @@ The composer follows each platform's text-field shortcuts. Alt-Up/Down switch co
 
 On macOS, Home/End and Page Up/Down scroll without moving the caret.
 
+## Terminal interface
+
+`snack --tui` runs Snack in the terminal, without a window, GPU or display server. It uses the same profile, history, drafts and queue as the window, so only one of the two can run at a time.
+
+| Action | Key |
+| --- | --- |
+| List and run any action: switch, join, leave, message a member, disconnect… | Ctrl-K, then type part of its name |
+| Send / insert newline | Enter / Alt-Enter (Shift-Enter where the terminal reports it) |
+| Complete a nickname | Tab / Shift-Tab |
+| Previous / next conversation | Alt-Up / Alt-Down |
+| Join a room | Ctrl-N |
+| Find; previous / next match; all rooms | Ctrl-F; Up / Down; Tab |
+| Scroll; back to the newest message | Page Up / Page Down; Escape |
+| Browse messages | Ctrl-Up, then Up/Down, Space selects, C copies, R quotes, O opens a link, Escape leaves |
+| Delete word / to line start; undo / redo | Ctrl-W / Ctrl-U; Ctrl-Z / Ctrl-Y |
+| Redraw / quit | Ctrl-L / Ctrl-Q or Ctrl-C |
+
+- Ctrl-W deletes a word here. Close a direct conversation from Ctrl-K.
+- Links are not fetched for image previews.
+- Desktop notifications need a terminal that reports focus. In tmux: `set -g focus-events on`.
+- Copying uses the terminal's clipboard (OSC 52). In tmux: `set -g set-clipboard on`.
+- Log lines are dropped unless stderr is redirected: `snack --tui 2>snack.log`.
+- On Windows it opens its own console window. This is type-checked but has not been run.
+
 ## Image previews
 
 - For each `http(s)` link in a shown message, Snack sends a HEAD request (at most three at a time).
@@ -103,7 +127,7 @@ hostname and handshake checks still run, and each acceptance logs a warning. See
 
 ## Dependencies
 
-- Only foundational, widely used crates: iced, tokio, rustls and ring, image, serde, chrono.
+- Only foundational, widely used crates: iced, tokio, rustls and ring, image, serde, chrono, crossterm.
 - SQLite is built from `vendor/sqlite`. Small helpers are our own code.
 - Some crates are vendored, with our patches and fixes backported from iced 0.15.
 - [docs/dependencies.md](docs/dependencies.md): every package and why it is there.

@@ -14,9 +14,9 @@ Distinct packages built per target, Snack itself not counted.
 
 | Target | Before this sweep | Now |
 |---|---|---|
-| macOS | 184 | 177 |
-| Linux | 218 | 212 |
-| Windows | 193 | 173 |
+| macOS | 184 | 183 |
+| Linux | 218 | 217 |
+| Windows | 193 | 176 |
 
 The first sweep had already cut macOS from 341 crate versions; see docs/compile-times.md.
 
@@ -25,6 +25,7 @@ Snack changes carry `+patched` versions (e.g. `iced_wgpu 0.14.0+patched`); see v
 
 ## Recent changes
 
+- **Terminal interface.** `snack --tui` uses crossterm for raw mode and keys on every platform. It and its signal handling (signal-hook, signal-hook-mio, signal-hook-registry, errno) add 5 packages on Linux, 6 on macOS and 3 on Windows. Drawing is Snack's own code; ratatui would add more. unicode-width was already built.
 - **One GPU backend per platform.** iced's `wgpu` feature built Metal, Vulkan, DX12, OpenGL and WebGPU everywhere. With `wgpu-bare`, Snack builds Metal on macOS, DX12 on Windows and Vulkan with an OpenGL fallback on Linux. Windows dropped the Vulkan and OpenGL stacks.
 - **SQLite without rusqlite.** The SQLite amalgamation is vendored and compiled by `build.rs` with rusqlite's bundled options; `src/sqlite.rs` (about 500 lines) covers what the history database uses, with rusqlite's behavior. Gone: rusqlite, libsqlite3-sys, fallible-iterator, fallible-streaming-iterator, vcpkg, and pkg-config outside Linux. Checked against a real history database.
 - **Random numbers from ring.** Snack and libxmpp no longer use getrandom directly; ring's `SystemRandom` was already there for TLS.
@@ -41,6 +42,7 @@ Snack changes carry `+patched` versions (e.g. `iced_wgpu 0.14.0+patched`); see v
 | basic-toml | Vendored 0.1.10+patched: settings format. |
 | cc | Compiles vendor/sqlite (direct build dependency). |
 | chrono | Timestamps and local time (direct). |
+| crossterm | The terminal interface: raw mode, keys, colors (src/tui). |
 | iced | The UI toolkit (direct). |
 | iced_winit | Vendored 0.14.1+patched: gestures, frame log, try_recv; backports #3478, #3444. |
 | image | Decodes previews (direct). |
@@ -55,6 +57,7 @@ Snack changes carry `+patched` versions (e.g. `iced_wgpu 0.14.0+patched`); see v
 | tokio-rustls | TLS streams on tokio (direct: HTTP previews; libxmpp). |
 | unicode-normalization | NFD/NFKC for mentions and SASLprep (direct). |
 | unicode-properties | General categories for mention word boundaries (direct). |
+| unicode-width | Column widths of characters in the terminal interface. |
 | webpki-roots | Mozilla's CA roots, so no OS trust store is needed. |
 | wgpu | GPU API (direct, to pick one backend per platform). |
 | windows | Windows only: Microsoft's bindings for toasts, the Start menu shortcut and app ID, and opening links (src/windows_shell.rs). |
