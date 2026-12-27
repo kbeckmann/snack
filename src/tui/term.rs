@@ -75,13 +75,13 @@ impl KeyEvent {
 pub enum Color { Black = 0, DarkGreen = 2, DarkBlue = 4, DarkCyan = 6, DarkGrey = 8, Red, Green, Yellow, Blue, Magenta, Cyan, White }
 
 #[derive(Debug, Clone, Copy)]
-pub enum Attribute { Bold, Underlined, NoUnderline, Reverse }
+pub enum Attribute { Bold, Underlined, Reverse }
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Style {
     color: Option<Color>,
     background: Option<Color>,
-    /// Two exact colors, for images: the text and what is behind it.
+    /// Two exact colors: the text and what is behind it.
     pixels: Option<([u8; 3], Option<[u8; 3]>)>,
     bold: bool,
     underlined: bool,
@@ -92,13 +92,11 @@ impl Style {
     pub fn with(mut self, color: Color) -> Self { self.color = Some(color); self }
     pub fn on(mut self, color: Color) -> Self { self.background = Some(color); self }
     pub fn pixels(text: [u8; 3], behind: Option<[u8; 3]>) -> Self { Self { pixels: Some((text, behind)), ..Self::default() } }
-    pub fn without_pixels(self) -> Self { Self { pixels: None, ..self } }
     pub fn bold(self) -> Self { self.attribute(Attribute::Bold) }
     pub fn attribute(mut self, attribute: Attribute) -> Self {
         match attribute {
             Attribute::Bold => self.bold = true,
             Attribute::Underlined => self.underlined = true,
-            Attribute::NoUnderline => self.underlined = false,
             Attribute::Reverse => self.reverse = true,
         }
         self
@@ -132,9 +130,10 @@ fn colors() -> bool {
 
 /// Whether the terminal says it shows 24-bit color, which images need.
 pub fn true_color() -> bool {
+    static TRUE_COLOR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     // Every Windows console that knows escape sequences has it.
-    colors() && (cfg!(windows) || std::env::var("COLORTERM").is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit"))
-        || std::env::var("TERM").is_ok_and(|value| value.ends_with("-direct")))
+    *TRUE_COLOR.get_or_init(|| colors() && (cfg!(windows) || std::env::var("COLORTERM").is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit"))
+        || std::env::var("TERM").is_ok_and(|value| value.ends_with("-direct"))))
 }
 
 /// Full screen, pasted text in one piece, focus reports, and the mouse with
@@ -163,8 +162,28 @@ impl fmt::Display for MoveTo {
 /// Sets the window's title. `title` must be free of control characters.
 pub fn set_title(title: &str) -> String { format!("\x1b]0;{title}\x07") }
 
-/// Puts text on the clipboard of the terminal (OSC 52).
-pub fn copy(text: &str) -> String { format!("\x1b]52;c;{}\x1b\\", base64(text.as_bytes())) }
+/// Puts text on the clipboard of the terminal.
+pub fn copy(text: &str) -> std::io::Result<()> {
+    let tmux = std::env::var_os("TMUX").is_some();
+    // By default tmux ignores the sequence from programs, but not this.
+    if tmux && load_tmux_buffer(text).is_ok_and(|done| done) { return Ok(()); }
+    print(&clipboard_sequence(text, tmux))
+}
+
+/// Has tmux keep the text and pass it on to the terminal's clipboard.
+fn load_tmux_buffer(text: &str) -> std::io::Result<bool> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut tmux = Command::new("tmux").args(["load-buffer", "-w", "-"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    // Dropped after writing, which ends the input.
+    let written = tmux.stdin.take().map_or(Ok(()), |mut input| input.write_all(text.as_bytes()));
+    Ok(tmux.wait()?.success() && written.is_ok())
+}
+
+/// OSC 52. The clipboard's name is left out in tmux, which adds its own.
+fn clipboard_sequence(text: &str, tmux: bool) -> String {
+    format!("\x1b]52;{};{}\x1b\\", if tmux { "" } else { "c" }, base64(text.as_bytes()))
+}
 
 pub fn print(text: &str) -> std::io::Result<()> {
     use std::io::Write;
@@ -194,13 +213,14 @@ mod tests {
         for (text, encoded) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foobar", "Zm9vYmFy"), ("å?>", "w6U/Pg==")] {
             assert_eq!(base64(text.as_bytes()), encoded);
         }
-        assert_eq!(copy("foo"), "\x1b]52;c;Zm9v\x1b\\");
+        assert_eq!(clipboard_sequence("foo", false), "\x1b]52;c;Zm9v\x1b\\");
+        assert_eq!(clipboard_sequence("foo", true), "\x1b]52;;Zm9v\x1b\\");
     }
 
     #[test]
     fn plain_text_has_no_styling() {
         let mut out = String::new();
-        Style::default().attribute(Attribute::NoUnderline).write("a", &mut out);
+        Style::default().write("a", &mut out);
         Style::default().bold().attribute(Attribute::Reverse).write("b", &mut out);
         assert_eq!(out, "a\x1b[1;7mb\x1b[0m");
     }

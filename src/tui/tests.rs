@@ -264,9 +264,15 @@ fn links_are_not_fetched_for_previews() {
 /// The rows with their styling, without the cursor movements.
 fn styled(view: &View, state: &Snack) -> String { view.screen(state).0.join("\n") }
 
+fn in_style(style: Style, text: &str) -> String {
+    let mut out = String::new();
+    style.write(text, &mut out);
+    out
+}
+
 #[test]
 fn what_is_highlighted_stands_out() {
-    let (mut state, mut view) = connected(&["one Needle, two needles", "hello ME: look", "plain"]);
+    let (mut state, view) = connected(&["one Needle, two needles", "hello ME: look", "plain"]);
     // Searching picks out the words in any case.
     state.find = Some(crate::app::FindState {
         query: "needle".into(),
@@ -278,9 +284,14 @@ fn what_is_highlighted_stands_out() {
     state.find = None;
     // One's own name.
     assert!(styled(&view, &state).contains("48;5;11mME\u{1b}"));
+    // Only the name: not what follows it, here or at the end of a row.
+    state.chats[0].messages.truncate(2);
+    if let Entry::Chat { body, .. } = &mut state.chats[0].messages[1] { *body = "hello me".into(); }
+    assert!(styled(&view, &state).contains("48;5;11mme\u{1b}[0m  "));
+    let (mut state, mut view) = connected(&["one", "two", "plain"]);
     // The browsed message is one bar, without other colors inside.
     press(&mut state, &mut view, KeyCode::Up, KeyModifiers::CONTROL);
-    assert!(styled(&view, &state).contains("48;5;4mplain\u{1b}"));
+    assert!(styled(&view, &state).contains(&in_style(current(), "plain")));
     key(&mut state, &mut view, KeyCode::Char(' '));
     key(&mut state, &mut view, KeyCode::Up);
     assert!(styled(&view, &state).contains("48;5;8mplain\u{1b}"));
@@ -457,7 +468,7 @@ fn dragging_copies_text_or_whole_messages() {
     let (mut state, mut view) = connected(&["one twö three\nnext line", "https://example.org/x", "last"]);
     assert!(drag(&mut state, &mut view, "twö", "ree").is_empty());
     assert_eq!(view.clipboard.take().as_deref(), Some("twö thr"));
-    assert!(styled(&view, &state).contains("48;5;4mtwö thr\u{1b}"));
+    assert!(styled(&view, &state).contains(&in_style(current(), "twö thr")));
     // Backward, over a line break.
     drag(&mut state, &mut view, "xt line", "three");
     assert_eq!(view.clipboard.take().as_deref(), Some("three\nnex"));

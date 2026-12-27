@@ -77,7 +77,7 @@ On macOS, Home/End and Page Up/Down scroll without moving the caret.
 - Desktop notifications need a terminal that reports focus. In tmux: `set -g focus-events on`.
 - Click a conversation to open it, a name to message that person, a link or image to open it, `[«]` and `[»]` to show or hide the side lists, and the bottom line for all actions.
 - Drag over text to copy it, or over several messages to copy them whole. Double-click copies one message. Hold Shift to select as the terminal does. In tmux, the mouse needs `set -g mouse on`.
-- Copying uses the terminal's clipboard (OSC 52). In tmux: `set -g set-clipboard on`.
+- Copying uses the terminal's clipboard (OSC 52), in tmux through `tmux load-buffer -w`.
 - Log lines are dropped unless stderr is redirected: `snack --tui 2>snack.log`.
 - On Windows it opens its own console window. This is type-checked but has not been run.
 

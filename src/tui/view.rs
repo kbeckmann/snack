@@ -167,7 +167,7 @@ impl View {
         let (rows, targets, cursor) = self.compose(state);
         self.targets = targets;
         let mut out = self.images.graphics.as_ref().map(|graphics| graphics.take_outbox()).unwrap_or_default();
-        if let Some(text) = self.clipboard.take() { out.push_str(&term::copy(&text)); }
+        if let Some(text) = self.clipboard.take() { term::copy(&text)?; }
         out.push_str(term::BEGIN_UPDATE);
         out.push_str(term::HIDE_CURSOR);
         if self.shown.len() != rows.len() {
@@ -279,7 +279,7 @@ impl View {
             let first = (palette.index + 1).saturating_sub(space);
             for (index, item) in matches.iter().enumerate().skip(first).take(space) {
                 let style = if index == palette.index { current() } else { plain() };
-                above.push(Line::new(&format!(" {} ", item.label), style).to(Target::Item(index, item.label.clone())));
+                above.push(Line::new(&format!(" {} ", item.label), style).filled().to(Target::Item(index, item.label.clone())));
             }
             if matches.is_empty() { above.push(Line::new(" Nothing matches", faint())); }
             return Center { above, transcript: 0, below: Vec::new(), cursor };
@@ -366,7 +366,7 @@ impl View {
         field(lines, cursor, "Password: ", &hidden, caret, columns, on(1));
         click(lines, 1);
         let style = if on(2) { plain().attribute(Attribute::Reverse) } else { plain() };
-        lines.push(Line::new(&format!("{} Auto-login", tick(state.remember_me)), style));
+        lines.push(Line::new(&format!("{} Auto-login", tick(state.remember_me)), style).filled());
         click(lines, 2);
         if !connecting { lines.push(Line::new("[ Connect ]", bold()).to(Target::Connect)); }
         lines.push(Line::default());
@@ -443,7 +443,7 @@ impl View {
                     let mark = self.mark == Some(*id);
                     let chosen = state.selected_msgs.contains(id) || matches!(&picked, Some(Picked::Messages(picked)) if picked.contains(id));
                     let mention = nick.is_some_and(|nick| from != nick && mentions_cached(body, nick));
-                    let name_style = if from.is_empty() { warning() } else if mention { found() } else { color(name_color(from)).bold() };
+                    let name_style = if from.is_empty() { warning() } else { color(name_color(from)).bold() };
                     // Names line up in a column; in a narrow window the
                     // message goes below its name instead.
                     let beside = columns >= names + 32;
@@ -520,7 +520,7 @@ impl View {
         let mut active = 0;
         let entry = |title: &str, sign: &str, selected: bool, unread: bool| {
             let style = if selected { current() } else if unread { bold() } else { plain() };
-            Line::new(if unread { "•" } else { " " }, if selected { style } else { warning() }).then(&format!("{sign}{title}"), style)
+            Line::new(if unread { "•" } else { " " }, if selected { style } else { warning() }).then(&format!("{sign}{title}"), style).filled()
         };
         for (index, room) in state.rooms.iter().enumerate() {
             let selected = state.active == Some(Selection::Room(index));
@@ -563,7 +563,7 @@ impl View {
         let left = format!(" {who}{presence}  ");
         let right = self.notice.as_deref().unwrap_or(hint);
         let gap = self.size.0.saturating_sub(width(&left) + width(right) + 2);
-        Line::new(&left, bar).then(&" ".repeat(gap), bar).then(right, bar)
+        Line::new(&left, bar).then(&" ".repeat(gap), bar).then(right, bar).filled()
     }
 }
 

@@ -4,7 +4,7 @@ use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
 
 use super::input::Target;
-use super::term::{Attribute, Color, Style};
+use super::term::{Color, Style, true_color};
 
 /// What a character looks like on screen. Everything shown can come from
 /// other people, so nothing that a terminal would act on may pass: control
@@ -71,6 +71,8 @@ pub fn offset_at(text: &str, column: usize) -> usize {
 #[derive(Debug, Clone, Default)]
 pub struct Line {
     parts: Vec<(Style, String)>,
+    /// For the rest of the row, where the whole row stands out.
+    fill: Style,
     /// What a click does, by column. The first that fits counts.
     pub targets: Vec<(Range<usize>, Target)>,
 }
@@ -125,10 +127,17 @@ impl Line {
     /// Applies a change to every part, e.g. to highlight the line.
     pub fn restyle(mut self, change: impl Fn(Style) -> Style) -> Self {
         for (style, _) in &mut self.parts { *style = change(*style); }
+        self.fill = change(self.fill);
         self
     }
 
-    /// Exactly `columns` wide: clipped, or padded in the last part's style.
+    /// Continues the last part's style to the end of the row.
+    pub fn filled(mut self) -> Self {
+        self.fill = self.parts.last().map(|(style, _)| *style).unwrap_or_default();
+        self
+    }
+
+    /// Exactly `columns` wide: clipped or padded.
     pub fn write(&self, columns: usize, out: &mut String) {
         let mut left = columns;
         for (style, text) in &self.parts {
@@ -137,10 +146,7 @@ impl Line {
             left -= width(&text[..end]);
             if end < text.len() { break; }
         }
-        let style = self.parts.last().map(|(style, _)| *style).unwrap_or_default();
-        // Underlined padding would look like a very long link, and an image
-        // ends where it ends.
-        style.without_pixels().attribute(Attribute::NoUnderline).write(&" ".repeat(left), out);
+        self.fill.write(&" ".repeat(left), out);
     }
 
     #[cfg(test)]
@@ -160,7 +166,10 @@ pub fn bold() -> Style { Style::default().bold() }
 pub fn danger() -> Style { color(Color::Red) }
 pub fn warning() -> Style { color(Color::Yellow) }
 /// The row the keyboard is on, and the open conversation.
-pub fn current() -> Style { color(Color::White).on(Color::DarkBlue).bold() }
+pub fn current() -> Style {
+    // A theme's blue can be too light for white text.
+    if true_color() { Style::pixels([255, 255, 255], Some([45, 85, 140])).bold() } else { color(Color::White).on(Color::DarkBlue).bold() }
+}
 /// Messages selected for copying.
 pub fn selected() -> Style { color(Color::White).on(Color::DarkGrey) }
 /// Words that were searched for, and one's own name.

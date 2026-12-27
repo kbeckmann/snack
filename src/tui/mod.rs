@@ -149,7 +149,7 @@ fn perform(state: &Snack, view: &mut View, action: Action<Message>) -> std::io::
         Action::Output(message) => return Ok(vec![message]),
         Action::Widget(operation) => operate(state, view, operation),
         Action::Clipboard(clipboard::Action::Write { contents, .. }) => {
-            term::print(&term::copy(&contents))?;
+            term::copy(&contents)?;
             view.notice = Some("Copied.".into());
         }
         // Dropping a request's channel ends the task that made it.
