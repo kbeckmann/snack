@@ -1122,6 +1122,7 @@ impl Snack
     // when the conversation or its messages change.
     fn request_previews(&mut self) -> Task<Message>
     {
+        if self.terminal { return Task::none(); }
         let Some(backlog) = self.active_backlog() else { return Task::none(); };
         let Some(jid) = self.active_conv_jid() else { return Task::none(); };
         let messages = backlog.messages();
@@ -2141,7 +2142,7 @@ impl Snack
     }
 
     // Place the caret at `position`, extending the selection when `select`.
-    fn place_composer_caret(&mut self, position: text_editor::Position, select: bool)
+    pub(crate) fn place_composer_caret(&mut self, position: text_editor::Position, select: bool)
     {
         let cursor = self.message_input.cursor();
         let anchor = cursor.selection.unwrap_or(cursor.position);
@@ -2427,6 +2428,7 @@ impl Snack
         self.selected_msgs.retain(|id| present.contains(id));
         if self.select_anchor.is_some_and(|id| !present.contains(&id)) { self.select_anchor = None; }
         if self.body_drag.is_some_and(|(id, _)| !present.contains(&id)) { self.body_drag = None; }
+        if self.terminal { return; }
         // Add editors for newly-rendered messages.
         for (id, body) in to_insert
         {
@@ -4791,6 +4793,10 @@ impl Snack
                 // scrolling down into it snapped the view to the end.
                 let at_bottom = overflow <= 0.0 || offset <= 1.0;
                 let near_top = overflow > 0.0 && offset >= overflow * 0.92;
+                return self.update_scroll_position(at_bottom, near_top);
+            }
+            Message::TerminalScrolled { at_bottom, near_top } => {
+                if let Some(find) = self.find.as_mut() { find.pending_scroll = None; }
                 return self.update_scroll_position(at_bottom, near_top);
             }
             Message::ScopedFind { context, action } => {

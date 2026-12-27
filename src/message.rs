@@ -222,6 +222,8 @@ pub enum Message
     // Message-list scroll position changed; drives infinite-scroll paging and
     // live-tail re-bounding.
     MessagesScrolled(iced::widget::scrollable::Viewport),
+    // The same, reported by the terminal interface.
+    TerminalScrolled { at_bottom: bool, near_top: bool },
     SearchViewport { token: crate::uuid::Uuid, at_bottom: bool },
     // A link's preview was checked (and downloaded if it is an image).
     PreviewReady { url: String, preview: crate::media::Preview },

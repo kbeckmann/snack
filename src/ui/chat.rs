@@ -12,7 +12,7 @@ use crate::room::backlog::Backlog;
 use crate::room::message::{ ChatStatus, Message as RoomMessage, EventKind };
 use crate::ui::{ join, style };
 
-fn privacy_notices(privacy: ::xmpp::RoomPrivacy) -> Vec<&'static str>
+pub(crate) fn privacy_notices(privacy: ::xmpp::RoomPrivacy) -> Vec<&'static str>
 {
     let mut notices = Vec::new();
     if privacy.publicly_logged == Some(true) { notices.push("This room is publicly logged. Messages may be published outside this chat."); }

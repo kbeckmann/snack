@@ -349,6 +349,9 @@ pub struct Snack
     // conversation (frames are only advanced then).
     pub(crate) animations: std::collections::HashMap<String, crate::ui::animation::Animation>,
     pub(crate) animated_in_view: bool,
+    // Shown in a terminal (see crate::tui), which draws text itself: no
+    // image previews are fetched and no body editors are kept.
+    pub(crate) terminal: bool,
 }
 
 impl Snack
@@ -478,6 +481,7 @@ impl Snack
             lightbox: None,
             animations: std::collections::HashMap::new(),
             animated_in_view: false,
+            terminal: false,
         }
     }
 
@@ -567,6 +571,7 @@ impl Snack
             lightbox: None,
             animations: std::collections::HashMap::new(),
             animated_in_view: false,
+            terminal: false,
         };
 
         // Use the same guarded path at startup and after the keyring unlocks.
