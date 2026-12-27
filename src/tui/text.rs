@@ -14,6 +14,8 @@ fn shown(c: char) -> Option<char> {
         '\t' => Some(' '),
         '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
             | '\u{2028}' | '\u{2029}' | '\u{feff}' => None,
+        // Stands for a cell of an image; see `kitty`.
+        '\u{10eeee}' => Some('\u{fffd}'),
         c if c.is_control() => Some('\u{fffd}'),
         c => Some(c),
     }
@@ -76,7 +78,13 @@ impl Line {
         self
     }
 
-    /// The only way in, so all text is cleaned.
+    /// Adds cells of an image, which must not come from anyone else.
+    pub fn image(mut self, style: Style, cells: String) -> Self {
+        self.0.push((style, cells));
+        self
+    }
+
+    /// The only way in for text, so all of it is cleaned.
     pub fn push(&mut self, text: &str, style: Style) {
         self.0.push((style, text.chars().filter_map(shown).collect()));
     }
@@ -99,8 +107,9 @@ impl Line {
             if end < text.len() { break; }
         }
         let style = self.0.last().map(|(style, _)| *style).unwrap_or_default();
-        // Underlined padding would look like a very long link.
-        style.attribute(Attribute::NoUnderline).write(&" ".repeat(left), out);
+        // Underlined padding would look like a very long link, and an image
+        // ends where it ends.
+        style.without_pixels().attribute(Attribute::NoUnderline).write(&" ".repeat(left), out);
     }
 
     #[cfg(test)]

@@ -318,3 +318,36 @@ fn images_show_below_their_message_and_full_size() {
     assert!(view.viewing.is_none() && view.mark.is_some());
     std::fs::remove_file(&file).unwrap();
 }
+
+#[test]
+fn up_brings_back_earlier_messages() {
+    let (mut state, mut view) = connected(&["one", "theirs", "two\nlines", "two\nlines"]);
+    for (index, message) in state.chats[0].messages.iter_mut().enumerate() {
+        if let Entry::Chat { from, .. } = message && index != 1 { *from = "me".into(); }
+    }
+    let text = |state: &Snack| state.message_input.text().trim_end().to_string();
+    type_text(&mut state, &mut view, "draft");
+    key(&mut state, &mut view, KeyCode::Up);
+    assert_eq!(text(&state), "two\nlines");
+    // First through the lines of the message, then to the one before.
+    key(&mut state, &mut view, KeyCode::Up);
+    assert_eq!(text(&state), "two\nlines");
+    key(&mut state, &mut view, KeyCode::Up);
+    assert_eq!(text(&state), "one");
+    key(&mut state, &mut view, KeyCode::Up);
+    assert_eq!(text(&state), "one");
+    key(&mut state, &mut view, KeyCode::Down);
+    assert_eq!(text(&state), "two\nlines");
+    key(&mut state, &mut view, KeyCode::Down);
+    assert_eq!(text(&state), "draft");
+    key(&mut state, &mut view, KeyCode::Down);
+    assert_eq!(text(&state), "draft");
+    // A changed message is a draft.
+    key(&mut state, &mut view, KeyCode::Up);
+    type_text(&mut state, &mut view, "!");
+    key(&mut state, &mut view, KeyCode::Up);
+    key(&mut state, &mut view, KeyCode::Up);
+    assert_eq!(text(&state), "two\nlines");
+    key(&mut state, &mut view, KeyCode::Down);
+    assert_eq!(text(&state), "two\nlines!");
+}

@@ -15,7 +15,7 @@ mod system;
 #[path = "term/parse.rs"]
 mod parse;
 
-pub use system::{enable_raw_mode, disable_raw_mode, listen, size};
+pub use system::{cell_size, enable_raw_mode, disable_raw_mode, listen, size};
 
 /// What the terminal reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +30,8 @@ pub enum Event {
     /// The answer to `QUERY_KEYS`: the terminal can tell Shift-Enter from Enter.
     #[cfg_attr(windows, allow(dead_code))]
     KeyProtocol,
+    /// Something else to show is ready.
+    Redraw,
     /// The terminal is gone or the process was asked to stop.
     HangUp,
 }
@@ -83,6 +85,7 @@ impl Style {
     pub fn with(mut self, color: Color) -> Self { self.color = Some(color); self }
     pub fn on(mut self, color: Color) -> Self { self.background = Some(color); self }
     pub fn pixels(text: [u8; 3], behind: Option<[u8; 3]>) -> Self { Self { pixels: Some((text, behind)), ..Self::default() } }
+    pub fn without_pixels(self) -> Self { Self { pixels: None, ..self } }
     pub fn bold(self) -> Self { self.attribute(Attribute::Bold) }
     pub fn attribute(mut self, attribute: Attribute) -> Self {
         match attribute {
@@ -127,9 +130,10 @@ pub fn true_color() -> bool {
         || std::env::var("TERM").is_ok_and(|value| value.ends_with("-direct")))
 }
 
-/// Full screen, pasted text in one piece, and focus reports.
-pub const ENTER: &str = "\x1b[?1049h\x1b[?2004h\x1b[?1004h";
-pub const LEAVE: &str = "\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?25h";
+/// Full screen, pasted text in one piece, and focus reports. The mouse wheel
+/// must not arrive as arrow keys (1007), which bring back earlier messages.
+pub const ENTER: &str = "\x1b[?1049h\x1b[?2004h\x1b[?1004h\x1b[?1007s\x1b[?1007l";
+pub const LEAVE: &str = "\x1b[?1007r\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?25h";
 /// The kitty keyboard protocol: ask for it, turn it on, turn it off.
 pub const QUERY_KEYS: &str = "\x1b[?u";
 pub const PUSH_KEYS: &str = "\x1b[>1u";
@@ -161,7 +165,7 @@ pub fn print(text: &str) -> std::io::Result<()> {
     out.flush()
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub fn base64(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {

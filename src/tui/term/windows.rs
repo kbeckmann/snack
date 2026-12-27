@@ -50,6 +50,9 @@ pub fn disable_raw_mode() {
     if let Ok(file) = open("CONOUT$") { let _ = set_mode(&file, output); }
 }
 
+/// The size of a cell in pixels, which consoles do not tell.
+pub fn cell_size() -> Option<(u32, u32)> { None }
+
 /// Columns and rows of the visible part of the console.
 pub fn size() -> Result<(u16, u16)> {
     let output = open("CONOUT$")?;

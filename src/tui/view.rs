@@ -2,7 +2,7 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use super::image::{self, Picture};
+use super::image::{Cache, Picture};
 use super::input::{Focus, Palette, focus};
 use super::term::{self, Attribute, Color, MoveTo, Style};
 use super::text::{Line, bold, color, current, danger, faint, found, found_here, offset_at, paragraph, plain, selected, warning, width, wrap};
@@ -31,7 +31,9 @@ pub struct View {
     pub mark: Option<i64>,
     /// Which of its images fills the screen.
     pub viewing: Option<usize>,
-    images: image::Cache,
+    pub images: Cache,
+    /// The earlier message brought back into the composer.
+    pub recalled: Option<super::input::Recalled>,
     pub palette: Option<Palette>,
     /// The failed close already asked about.
     prompted: Option<crate::uuid::Uuid>,
@@ -66,7 +68,7 @@ impl View {
     pub fn new(state: &Snack, (columns, rows): (u16, u16)) -> Self {
         Self {
             window: iced::window::Id::unique(), size: (columns.into(), rows.into()), scroll: 0, conversation: state.composer_id,
-            login_field: usize::from(!state.jid_input.is_empty()), caret: usize::MAX, mark: None, viewing: None, images: Default::default(), palette: None,
+            login_field: usize::from(!state.jid_input.is_empty()), caret: usize::MAX, mark: None, viewing: None, images: Default::default(), recalled: None, palette: None,
             prompted: None, notice: None, shown: Vec::new(), title: String::new(),
         }
     }
@@ -77,7 +79,10 @@ impl View {
     }
 
     /// Repaints everything, e.g. after another program wrote on the screen.
-    pub fn refresh(&mut self) { self.shown.clear(); }
+    pub fn refresh(&mut self) {
+        self.shown.clear();
+        if let Some(graphics) = &self.images.graphics { graphics.resend(); }
+    }
 
     fn layout(&self, state: &Snack) -> Layout {
         let (columns, rows) = self.size;
@@ -119,6 +124,7 @@ impl View {
             self.conversation = state.composer_id;
             self.scroll = 0;
             self.mark = None;
+            self.recalled = None;
             self.caret = usize::MAX;
         }
         if self.mark.is_some_and(|mark| !backlog(state).is_some_and(|log| log.messages().iter().any(|entry| matches!(entry, Entry::Chat { id, .. } if *id == mark)))) {
@@ -140,8 +146,11 @@ impl View {
     }
 
     pub fn draw(&mut self, state: &Snack) -> std::io::Result<()> {
+        if let Some(graphics) = &self.images.graphics { graphics.trim(); }
         let (rows, cursor) = self.screen(state);
-        let mut out = format!("{}{}", term::BEGIN_UPDATE, term::HIDE_CURSOR);
+        let mut out = self.images.graphics.as_ref().map(|graphics| graphics.take_outbox()).unwrap_or_default();
+        out.push_str(term::BEGIN_UPDATE);
+        out.push_str(term::HIDE_CURSOR);
         if self.shown.len() != rows.len() {
             out.push_str(term::CLEAR);
             self.shown = vec![String::new(); rows.len()];
@@ -249,7 +258,7 @@ impl View {
                 Entry::Chat { id: entry, body, .. } if *entry == id => Some(body.as_str()),
                 _ => None,
             }).unwrap_or_default();
-            let pictures = image::pictures(state, body, columns, Some(height));
+            let pictures = self.images.pictures(state, body, columns, Some(height));
             if let Some(picture) = pictures.get(index) {
                 let mut above = vec![Line::default(); height.saturating_sub(picture.rows()) / 2];
                 let indent = columns.saturating_sub(picture.columns()) / 2;
@@ -437,7 +446,7 @@ impl View {
                         let line = if mark { line.restyle(|_| current()) } else if chosen { line.restyle(|_| selected()) } else { line };
                         rows.push(Row { line, id: Some(*id), image: None });
                     }
-                    for picture in image::pictures(state, body, columns.saturating_sub(indent), None) {
+                    for picture in self.images.pictures(state, body, columns.saturating_sub(indent), None) {
                         rows.extend((0..picture.rows()).map(|row| Row { line: Line::default(), id: Some(*id), image: Some((picture.clone(), row, indent)) }));
                     }
                 }

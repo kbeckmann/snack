@@ -63,6 +63,7 @@ On macOS, Home/End and Page Up/Down scroll without moving the caret.
 | List and run any action: switch, join, leave, message a member, disconnect… | Ctrl-K, then type part of its name |
 | Send / insert newline | Enter / Alt-Enter (Shift-Enter where the terminal reports it) |
 | Complete a nickname | Tab / Shift-Tab |
+| Bring back an earlier message to send again / forward | Up / Down |
 | Previous / next conversation | Alt-Up / Alt-Down |
 | Join a room | Ctrl-N |
 | Find; previous / next match; all rooms | Ctrl-F; Up / Down; Tab |
@@ -72,7 +73,7 @@ On macOS, Home/End and Page Up/Down scroll without moving the caret.
 | Redraw / quit | Ctrl-L / Ctrl-Q or Ctrl-C |
 
 - Ctrl-W deletes a word here. Close a direct conversation from Ctrl-K.
-- Images show below their message where the terminal has 24-bit color (`COLORTERM=truecolor`); V in browse mode shows one full size. GIFs stay still. As in the window, the linked server sees your IP address; `NO_COLOR=1` turns images and colors off.
+- Images show below their message, sharp in Ghostty and kitty, else as colored blocks where the terminal has 24-bit color (`COLORTERM=truecolor`). In tmux, sharp images need `set -g allow-passthrough on`. V in browse mode shows one full size. GIFs stay still. As in the window, the linked server sees your IP address; `NO_COLOR=1` turns images and colors off.
 - Desktop notifications need a terminal that reports focus. In tmux: `set -g focus-events on`.
 - Copying uses the terminal's clipboard (OSC 52). In tmux: `set -g set-clipboard on`.
 - Log lines are dropped unless stderr is redirected: `snack --tui 2>snack.log`.

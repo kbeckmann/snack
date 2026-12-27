@@ -34,14 +34,25 @@ pub fn disable_raw_mode() {
     if let Some(settings) = original.take() { unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &settings); } }
 }
 
-/// Columns and rows.
-pub fn size() -> Result<(u16, u16)> {
+fn window() -> Result<libc::winsize> {
     // SAFETY: TIOCGWINSZ fills in a winsize.
-    let size = unsafe {
+    unsafe {
         let mut size: libc::winsize = std::mem::zeroed();
         check(libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size))?;
-        size
-    };
+        Ok(size)
+    }
+}
+
+/// The size of a cell in pixels, where the terminal tells.
+pub fn cell_size() -> Option<(u32, u32)> {
+    let size = window().ok()?;
+    let part = |pixels: u16, cells: u16| pixels.checked_div(cells).filter(|size| *size > 0).map(u32::from);
+    Some((part(size.ws_xpixel, size.ws_col)?, part(size.ws_ypixel, size.ws_row)?))
+}
+
+/// Columns and rows.
+pub fn size() -> Result<(u16, u16)> {
+    let size = window()?;
     // Some serial consoles do not know their size.
     Ok(if size.ws_col == 0 || size.ws_row == 0 { (80, 24) } else { (size.ws_col, size.ws_row) })
 }

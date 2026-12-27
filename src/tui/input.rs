@@ -200,11 +200,17 @@ fn types(key: &KeyEvent) -> bool {
     held.is_empty() || (cfg!(windows) && held == KeyModifiers::CONTROL | KeyModifiers::ALT)
 }
 
+/// One's own message brought back with Up, and the draft it replaced.
+pub struct Recalled { id: i64, text: String, draft: String }
+
 impl View {
     pub fn input(&mut self, state: &mut Snack, event: Event) -> Vec<Message> {
         match event {
             Event::Resize(columns, rows) => { self.resize(columns, rows); Vec::new() }
-            Event::FocusGained => vec![Message::WindowFocused],
+            Event::FocusGained => {
+                if let Some(graphics) = &self.images.graphics { graphics.shown_again(); }
+                vec![Message::WindowFocused]
+            }
             Event::FocusLost => vec![Message::WindowUnfocused],
             Event::Paste(text) => self.paste(state, &text),
             Event::Key(key) => {
@@ -212,7 +218,7 @@ impl View {
                 self.key(state, key)
             }
             // The main loop's business.
-            Event::KeyProtocol | Event::HangUp => Vec::new(),
+            Event::KeyProtocol | Event::Redraw | Event::HangUp => Vec::new(),
         }
     }
 
@@ -267,7 +273,7 @@ impl View {
             _ => {}
         }
         if let (Some(index), Some(id)) = (self.viewing, self.mark) {
-            let count = super::image::count(state, id).max(1);
+            let count = self.images.count(state, id).max(1);
             self.viewing = match key.code {
                 KeyCode::Right | KeyCode::Down | KeyCode::Tab => Some((index + 1) % count),
                 KeyCode::Left | KeyCode::Up | KeyCode::BackTab => Some((index + count - 1) % count),
@@ -410,7 +416,7 @@ impl View {
             KeyCode::Char(' ') => vec![transcript(TranscriptAction::Select(id))],
             KeyCode::Char('c' | 'y') => self.copy(state),
             KeyCode::Char('v') => {
-                if super::image::count(state, id) > 0 { self.viewing = Some(0); }
+                if self.images.count(state, id) > 0 { self.viewing = Some(0); }
                 else { self.notice = Some(if state.images { "This message has no image." } else { "Images need a terminal with 24-bit color." }.into()); }
                 Vec::new()
             }
@@ -497,16 +503,53 @@ impl View {
         Vec::new()
     }
 
+    /// Puts the previous message sent here into the composer, or the next one,
+    /// and after the last one what was being written.
+    fn recall(&mut self, state: &Snack, text: &str, down: bool) -> Vec<Message> {
+        let text = text.trim_end_matches('\n');
+        // Once changed, the text is a draft of its own.
+        let current = self.recalled.take().filter(|recalled| recalled.text.trim_end_matches('\n') == text);
+        let me = match state.active {
+            Some(Selection::Room(index)) => Some(state.rooms[index].own_nick.as_str()),
+            _ => state.connected_jid.as_deref().and_then(|jid| jid.split('@').next()),
+        };
+        let mut sent: Vec<(i64, &str)> = backlog(state).into_iter().flat_map(|log| log.messages()).filter_map(|entry| match entry {
+            Entry::Chat { id, from, body, .. } if Some(from.as_str()) == me && !from.is_empty() => Some((*id, body.as_str())),
+            _ => None,
+        }).collect();
+        // The same message twice in a row is one step.
+        sent.dedup_by(|next, before| next.1 == before.1);
+        // By its text too: a message gets another id once the server has it.
+        let at = current.as_ref().and_then(|recalled| sent.iter().rposition(|(id, _)| *id == recalled.id)
+            .or_else(|| sent.iter().rposition(|(_, body)| *body == recalled.text)));
+        let next = match (at, down) {
+            (Some(at), true) => Some(at + 1),
+            (Some(at), false) => Some(at.saturating_sub(1)),
+            (None, false) => sent.len().checked_sub(1),
+            (None, true) => None,
+        };
+        let Some(next) = next else { return Vec::new(); };
+        let draft = current.map_or_else(|| text.to_string(), |recalled| recalled.draft);
+        let body = match sent.get(next) {
+            Some((id, body)) => {
+                self.recalled = Some(Recalled { id: *id, text: body.to_string(), draft });
+                body.to_string()
+            }
+            None => draft,
+        };
+        let edit = if body.is_empty() { Edit::Delete } else { Edit::Paste(std::sync::Arc::new(body)) };
+        vec![composer(state, ComposerAction::Input(Action::SelectAll)), composer(state, ComposerAction::Input(Action::Edit(edit)))]
+    }
+
     /// Moves the caret between rows as wrapped here. Past the first or last
-    /// row it scrolls the transcript, which is also what the mouse wheel
-    /// does in terminals that send it as arrow keys.
+    /// row it brings back one's own earlier messages, as a shell does.
     fn vertical(&mut self, state: &mut Snack, down: bool) -> Vec<Message> {
         let text = state.message_input.text();
         let rows = composer_rows(&text, self.composer_columns(state));
         let caret = state.message_input.cursor().position;
         let row = caret_row(&rows, caret.line, caret.column);
         let target = if down { row + 1 } else { row.wrapping_sub(1) };
-        let Some((line, range)) = rows.get(target).cloned() else { return self.scroll_by(state, if down { -1 } else { 1 }); };
+        let Some((line, range)) = rows.get(target).cloned() else { return self.recall(state, &text, down); };
         let lines: Vec<&str> = text.split('\n').collect();
         let column = width(&lines[caret.line][rows[row].1.start..caret.column]);
         let shown = &lines[line][range.clone()];

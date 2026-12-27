@@ -6,6 +6,7 @@
 //! (input.rs) are its own.
 mod image;
 mod input;
+mod kitty;
 mod term;
 mod text;
 mod view;
@@ -77,9 +78,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     report_panics();
     let _screen = Screen::enter()?;
     let (input, mut inputs) = tokio::sync::mpsc::unbounded_channel();
+    let redraw = input.clone();
     term::listen(move |event| { let _ = input.send(event); })?;
 
     let mut view = View::new(&state, term::size()?);
+    if state.images && let Some(tmux) = kitty::detect() {
+        let cell = term::cell_size().unwrap_or((16, 32));
+        log::info!("Showing images with the kitty protocol (tmux: {tmux}, cell: {cell:?})");
+        view.images.graphics = Some(kitty::Graphics::new(tmux, cell, move || { let _ = redraw.send(Event::Redraw); })?);
+    }
     let mut hung_up = false;
     loop {
         runtime.track(iced::advanced::subscription::into_recipes(runtime.enter(|| state.subscription().map(Action::Output))));
@@ -96,7 +103,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         for _ in 0..200 {
             let Some(event) = next.take() else { break; };
             let messages = match event {
-                                // Stops the ordinary way, saving drafts.
+                // Stops the ordinary way, saving drafts.
                 Next::Input(Event::HangUp) => {
                     hung_up = true;
                     vec![Message::WindowCloseRequested(view.window)]
