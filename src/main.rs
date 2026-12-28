@@ -9,6 +9,8 @@ mod http;
 mod instance;
 mod lightbox;
 mod media;
+#[cfg(target_os = "macos")]
+mod memory;
 mod logging;
 mod notifications;
 mod platform;
@@ -33,6 +35,10 @@ pub use app::{
     MESSAGE_INPUT_ID, MESSAGE_SCROLL_ID,
 };
 pub use message::Message;
+
+#[cfg(target_os = "macos")]
+#[global_allocator]
+static ALLOCATOR: memory::Allocator = memory::Allocator;
 
 fn main() -> Result<(), Box<dyn std::error::Error>>
 {

@@ -33,10 +33,10 @@ impl Picture {
     /// The original as a PNG of at most `size` pixels.
     pub fn png(&self, size: (u32, u32)) -> Option<Vec<u8>> {
         let image = decode(&self.original)?;
-        let image = if image.width() > size.0 || image.height() > size.1 { image.resize(size.0.max(1), size.1.max(1), image::imageops::FilterType::Triangle) } else { image };
+        let new = fit((image.width().into(), image.height().into()), (size.0.max(1), size.1.max(1)));
         let mut png = std::io::Cursor::new(Vec::new());
         // Eight bits a color are enough here, and every terminal takes them.
-        let image = if image.color().has_alpha() { image::DynamicImage::from(image.into_rgba8()) } else { image.into_rgb8().into() };
+        let image: image::DynamicImage = if image.color().has_alpha() { shrink(image.into_rgba8(), new).into() } else { shrink(image.into_rgb8(), new).into() };
         image.write_to(&mut png, image::ImageFormat::Png).map_err(|error| log::debug!("Cannot prepare {}: {error}", self.original.display())).ok()?;
         Some(png.into_inner())
     }
@@ -48,6 +48,49 @@ impl Picture {
 fn decode(file: &Path) -> Option<image::DynamicImage> {
     image::ImageReader::open(file).and_then(|reader| reader.with_guessed_format()).map_err(image::ImageError::from)
         .and_then(|reader| reader.decode()).map_err(|error| log::debug!("Cannot show {}: {error}", file.display())).ok()
+}
+
+/// Shrinks an image to `new`, which must not be larger. Each pixel becomes the
+/// average of the area it covers. `image`'s own scaling needs some hundred
+/// megabytes for a photo; this needs a row.
+fn shrink<P: image::Pixel<Subpixel = u8>>(image: image::ImageBuffer<P, Vec<u8>>, new: (u32, u32)) -> image::ImageBuffer<P, Vec<u8>> {
+    let old = image.dimensions();
+    if old == new || old.0 == 0 || old.1 == 0 { return image; }
+    let channels = usize::from(P::CHANNEL_COUNT);
+    let alpha = channels == 4;
+    // Which old pixels a new one covers, and how much of each.
+    let covered = |index: u32, old: u32, new: u32| {
+        let scale = f64::from(old) / f64::from(new);
+        let (start, end) = (f64::from(index) * scale, (f64::from(index + 1) * scale).min(f64::from(old)));
+        (start as u32..(end.ceil() as u32).min(old)).map(move |at| (at as usize, (end.min(f64::from(at) + 1.0) - start.max(f64::from(at))).max(0.0) as f32))
+    };
+    let columns: Vec<Vec<(usize, f32)>> = (0..new.0).map(|x| covered(x, old.0, new.0).collect()).collect();
+    let stride = old.0 as usize * channels;
+    let mut out = image::ImageBuffer::new(new.0, new.1);
+    let mut sums = vec![[0f32; 5]; new.0 as usize];
+    for y in 0..new.1 {
+        sums.fill([0.0; 5]);
+        for (row, high) in covered(y, old.1, new.1) {
+            let row = &image.as_raw()[row * stride..][..stride];
+            for (sum, column) in sums.iter_mut().zip(&columns) {
+                for (x, wide) in column {
+                    let pixel = &row[x * channels..][..channels];
+                    let area = wide * high;
+                    // Transparent pixels have no say in the color.
+                    let weight = if alpha { area * f32::from(pixel[3]) } else { area };
+                    for channel in 0..3 { sum[channel] += weight * f32::from(pixel[channel]); }
+                    sum[3] += weight;
+                    sum[4] += area;
+                }
+            }
+        }
+        for (x, sum) in sums.iter().enumerate() {
+            let part = |value: f32, of: f32| if of > 0.0 { (value / of).round() as u8 } else { 0 };
+            let pixel = [part(sum[0], sum[3]), part(sum[1], sum[3]), part(sum[2], sum[3]), part(sum[3], sum[4])];
+            out.put_pixel(x as u32, y, *P::from_slice(&pixel[..channels]));
+        }
+    }
+    out
 }
 
 /// Shrinks a size into a box, keeping its shape. Nothing is enlarged.
@@ -140,6 +183,19 @@ mod tests {
         assert_eq!(fit((16.0, 16.0), (60, 30)), (16, 16));
         assert_eq!(fit((100_000.0, 1.0), (60, 30)), (60, 1));
         assert_eq!(fit((0.0, 0.0), (60, 30)), (1, 1));
+    }
+
+    #[test]
+    fn shrinking_averages_the_covered_area() {
+        let image = image::RgbImage::from_fn(3, 2, |x, y| image::Rgb([(x * 90) as u8, (y * 100) as u8, 7]));
+        // Each new pixel covers one and a half old ones.
+        assert_eq!(shrink(image.clone(), (2, 1)).into_raw(), [30, 50, 7, 150, 50, 7]);
+        assert_eq!(shrink(image.clone(), (3, 2)), image);
+        // A transparent pixel fades the other but does not color it.
+        let image = RgbaImage::from_raw(2, 1, vec![200, 100, 50, 255, 0, 0, 0, 0]).unwrap();
+        assert_eq!(shrink(image, (1, 1)).into_raw(), [200, 100, 50, 128]);
+        let flat = image::RgbImage::from_pixel(403, 302, image::Rgb([9, 99, 199]));
+        assert!(shrink(flat, (160, 113)).pixels().all(|pixel| pixel.0 == [9, 99, 199]));
     }
 
     #[test]

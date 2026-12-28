@@ -11,8 +11,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use super::image::Picture;
 use super::term::{self, Style};
 
-/// Images kept ready to send again.
+/// Images kept ready to send again, and their size in bytes. Those in view
+/// always are.
 const KEPT: usize = 64;
+const KEPT_BYTES: usize = 16 << 20;
 /// The most columns or rows a placeholder can name.
 pub const MOST: usize = NUMBERS.len();
 
@@ -29,6 +31,8 @@ pub struct Graphics {
     ids: RefCell<HashMap<Picture, u32>>,
     next: Cell<u32>,
     sent: RefCell<HashSet<Picture>>,
+    /// Those drawn since the last `trim`.
+    in_view: RefCell<HashSet<Picture>>,
     /// What the terminal must get before the next rows.
     outbox: RefCell<String>,
 }
@@ -47,11 +51,12 @@ impl Graphics {
         })?;
         // Other programs number images from one; colors carry 24 bits.
         let first = 0x01_0000 + (crate::uuid::Uuid::new_v4().to_string().bytes().fold(0u32, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte.into())) % 0xf0_0000);
-        Ok(Self { tmux, cell, jobs, prepared, requested: Default::default(), ids: Default::default(), next: Cell::new(first), sent: Default::default(), outbox: Default::default() })
+        Ok(Self { tmux, cell, jobs, prepared, requested: Default::default(), ids: Default::default(), next: Cell::new(first), sent: Default::default(), in_view: Default::default(), outbox: Default::default() })
     }
 
     /// One row of an image, or `None` while it is not ready.
     pub fn row(&self, picture: &Picture, row: usize) -> Option<(Style, String)> {
+        if !self.in_view.borrow().contains(picture) { self.in_view.borrow_mut().insert(picture.clone()); }
         let prepared = self.prepared.lock().unwrap_or_else(|error| error.into_inner());
         let Some(png) = prepared.get(picture) else {
             if self.requested.borrow_mut().insert(picture.clone()) { let _ = self.jobs.send(picture.clone()); }
@@ -93,8 +98,20 @@ impl Graphics {
     /// tmux drops images sent while its window is hidden.
     pub fn shown_again(&self) { if self.tmux { self.resend(); } }
 
-    /// Starts over when many images have piled up.
-    pub fn trim(&self) { if self.requested.borrow().len() >= KEPT { self.forget(); } }
+    /// Before drawing: frees what was not in view last time, here and in the
+    /// terminal, when much has piled up.
+    pub fn trim(&self) {
+        let in_view = self.in_view.take();
+        let mut prepared = self.prepared.lock().unwrap_or_else(|error| error.into_inner());
+        if prepared.len() <= KEPT && prepared.values().flatten().map(String::len).sum::<usize>() <= KEPT_BYTES { return; }
+        prepared.retain(|picture, _| {
+            if in_view.contains(picture) { return true; }
+            self.requested.borrow_mut().remove(picture);
+            self.sent.borrow_mut().remove(picture);
+            if let Some(id) = self.ids.borrow_mut().remove(picture) { self.command(&format!("a=d,d=I,i={id},q=2")); }
+            false
+        });
+    }
 
     /// Frees the images here and in the terminal.
     fn forget(&self) {
@@ -206,6 +223,33 @@ mod tests {
         assert!(sent.starts_with("\x1bPtmux;\x1b\x1b_Ga=T,") && sent.ends_with("\x1b\x1b\\\x1b\\"));
         graphics.forget();
         graphics.take_outbox();
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn piled_up_images_are_freed_unless_in_view() {
+        let (graphics, picture, file) = ready(false, (12, 8));
+        graphics.row(&picture, 0).unwrap();
+        graphics.take_outbox();
+        let id = graphics.ids.borrow()[&picture];
+        let other = Picture::for_test(&file, (6, 4));
+        graphics.requested.borrow_mut().insert(other.clone());
+        graphics.prepared.lock().unwrap().insert(other.clone(), Some("A".repeat(KEPT_BYTES)));
+        // Only the first one was in view.
+        graphics.trim();
+        assert!(graphics.prepared.lock().unwrap().contains_key(&picture) && !graphics.prepared.lock().unwrap().contains_key(&other));
+        assert!(!graphics.requested.borrow().contains(&other) && graphics.take_outbox().is_empty());
+        // Little is left, so it stays, in view or not.
+        graphics.trim();
+        assert!(graphics.row(&picture, 0).is_some());
+        graphics.trim();
+        // Then the other fills the space, and the first is out of view.
+        graphics.prepared.lock().unwrap().insert(other.clone(), Some("A".repeat(KEPT_BYTES)));
+        graphics.row(&other, 0).unwrap();
+        graphics.take_outbox();
+        graphics.trim();
+        assert_eq!(graphics.take_outbox(), format!("\x1b_Ga=d,d=I,i={id},q=2\x1b\\"));
+        assert!(graphics.prepared.lock().unwrap().contains_key(&other) && !graphics.sent.borrow().contains(&picture));
         std::fs::remove_file(file).unwrap();
     }
 
