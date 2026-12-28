@@ -203,6 +203,7 @@ impl Engine {
                 self.update(Message::OpenMemberChat { context: self.state.composer_id, nick: name, jid });
             },
             Action::Close { jid } => if connected {
+                if self.state.unopened_room_jids().contains(&jid.as_str()) { return self.update(Message::ForgetRoom(jid)); }
                 if self.state.active_conv_jid().as_ref() != Some(&jid) { self.select(jid.clone()); }
                 if self.state.active_conv_jid() == Some(jid) { self.update(Message::LeaveSelection); }
             },

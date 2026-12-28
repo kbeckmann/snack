@@ -3408,6 +3408,35 @@ fn late_confirmation_after_failure_requires_a_new_join_request_before_replay() {
 }
 
 #[test]
+fn a_room_that_was_never_entered_can_be_forgotten() {
+    for failed in [true, false] {
+        let mut s = state();
+        s.state = AppState::Connected;
+        s.connected_jid = Some("me@example/device".into());
+        let (tx, mut rx) = tokio::sync::mpsc::channel(30);
+        s.xmpp_cmd_tx = Some(tx);
+        let _ = confirm_room_entry(&mut s, xmpp::XmppEvent::RoomJoined { room: "room@example".into(), own_nick: "me".into(), members: Vec::new() });
+        s.saved_config.rooms = vec!["room@example".into(), "typo@example".into()];
+        s.send_xmpp_command(xmpp::XmppCommand::JoinRoom("typo@example".into()));
+        if failed { let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::RoomJoinFailed { room: "typo@example".into(), reason: "No such room".into() })); }
+        while rx.try_recv().is_ok() {}
+        // An open room is not dropped this way.
+        let _ = s.update(Message::ForgetRoom("room@example".into()));
+        assert!(s.room_is_joined("room@example") && rx.try_recv().is_err());
+        let _ = s.update(Message::ForgetRoom("typo@example".into()));
+        assert!(matches!(rx.try_recv().unwrap().into_inner(), xmpp::XmppCommand::LeaveRoom { room, .. } if room == "typo@example"));
+        assert!(s.unopened_room_jids().is_empty());
+        assert_eq!(s.saved_config.rooms, ["room@example"]);
+        // A late confirmation does not bring it back, nor does a new session.
+        let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::RoomJoined { room: "typo@example".into(), own_nick: "me".into(), members: Vec::new() }));
+        let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::Reconnecting));
+        let _ = s.update(Message::XmppEvent(xmpp::XmppEvent::Reconnected { generation: 1 }));
+        assert_eq!(s.rooms.len(), 1);
+        while let Ok(command) = rx.try_recv() { assert!(!matches!(command.into_inner(), xmpp::XmppCommand::JoinRoom(room) if room == "typo@example")); }
+    }
+}
+
+#[test]
 fn automatic_rejoin_failures_are_retryable_and_new_messages_wait_for_membership() {
     let mut s = state();
     s.state = AppState::Connected;

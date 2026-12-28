@@ -127,7 +127,7 @@ With status 2 the data can be a message for the user.
 | `cancel_login`, `saved_login`, `forget_login`, `disconnect`, `reconnect` | |
 | `retry_cleanup`, `retry_config`, `recover_config`, `save`, `clean` | only from buttons |
 | `select`, `reopen`, `start_chat`, `retry_join` | `jid` |
-| `close` | `jid`: leaves a room, closes a chat |
+| `close` | `jid`: leaves a room, drops one that could not be joined, closes a chat |
 | `member_chat` | `view`, `name`, `jid` |
 | `join` | `jid`, `save` (join at every login) |
 | `dismiss_join` | |

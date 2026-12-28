@@ -119,6 +119,7 @@ fn the_sidebar_and_members_describe_rooms_chats_and_people() {
     let Some(Value::List(buttons)) = notices[0].get("buttons") else { panic!() };
     // Every button must hold an action the engine understands.
     assert!(matches!(Action::parse(buttons[0].get("action").unwrap()), Some(Action::RetryJoin { .. })));
+    assert!(matches!(Action::parse(buttons[1].get("action").unwrap()), Some(Action::Close { jid }) if jid == "later@rooms.example.org"));
 
     let members = model::members(&state, 4);
     let Some(Value::List(members)) = members.get("members") else { panic!() };
@@ -190,6 +191,18 @@ fn with_engine(state: Snack, test: impl FnOnce(&mut Engine, &dyn Fn(Kind) -> Vec
 }
 
 fn draft(view: u64, seq: i64, text: &str) -> Draft { Draft { view, seq, text: text.into(), cursor: text.encode_utf16().count() } }
+
+#[test]
+fn a_room_that_could_not_be_joined_can_be_removed() {
+    let mut state = state(Vec::new());
+    state.room_connections.insert("typo@rooms.example.org".into(), RoomConnectionFailed());
+    with_engine(state, |engine, _| {
+        engine.act(Action::Close { jid: "typo@rooms.example.org".into() });
+        assert!(engine.state.unopened_room_jids().is_empty());
+        // The room on screen stays.
+        assert_eq!((engine.state.rooms.len(), engine.state.active), (1, Some(Selection::Room(0))));
+    });
+}
 
 #[test]
 fn only_changes_are_published() {

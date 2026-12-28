@@ -53,7 +53,9 @@ struct SidebarView: View {
                         switch row.kind {
                         case .room: Button("Leave Room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = row }
                         case .chat: Button("Close Chat", systemImage: "xmark") { model.send("close", ["jid": .text(row.jid)]) }
-                        case .pending: Button("Retry Join", systemImage: "arrow.clockwise") { model.send("retry_join", ["jid": .text(row.jid)]) }
+                        case .pending:
+                            if row.failed == true { Button("Retry Join", systemImage: "arrow.clockwise") { model.send("retry_join", ["jid": .text(row.jid)]) } }
+                            Button("Remove Room", systemImage: "trash", role: .destructive) { model.send("close", ["jid": .text(row.jid)]) }
                         case .earlier: Button("Open Chat", systemImage: "bubble.left") { model.open(row) }
                         }
                     }

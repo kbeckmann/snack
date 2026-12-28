@@ -4439,6 +4439,22 @@ impl Snack
                     }
                 }
             }
+            Message::ForgetRoom(jid) => {
+                let jid = self.tracked_room_key(&jid).unwrap_or(&jid).to_string();
+                // An open room has a draft and a place in the list: LeaveRoom.
+                if self.state != AppState::Connected || self.rooms.iter().any(|room| ::xmpp::jid_matches(&room.jid, &jid))
+                    || !self.unopened_room_jids().iter().any(|room| ::xmpp::jid_matches(room, &jid)) { return Task::none(); }
+                self.room_connections.retain(|room, _| !::xmpp::jid_matches(room, &jid));
+                self.outbox_replay_pending.remove(&Some(jid.clone()));
+                if self.joining_room.as_deref() == Some(&jid) { self.joining_room = None; }
+                // The server may still let us in after a slow or failed entry.
+                let nick = self.connected_jid.as_deref().and_then(|own| own.split('@').next()).unwrap_or("snack").to_string();
+                self.send_xmpp_command(xmpp::XmppCommand::LeaveRoom { room: jid.clone(), nick });
+                self.saved_config.drafts.remove(&jid);
+                self.draft_histories.remove(&jid);
+                self.saved_config.rooms.retain(|room| !::xmpp::jid_matches(room, &jid));
+                self.persist_settings();
+            }
             Message::LeaveRoom =>
             {
                 if let Some(Selection::Room(index)) = self.active

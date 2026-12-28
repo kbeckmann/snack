@@ -174,6 +174,8 @@ pub enum Message
     JoinInputChanged(String),
     JoinRoom,
     RetryRoomJoin(String),
+    /// Drop a room that is listed but was never entered.
+    ForgetRoom(String),
     ScopedRoomRetry(RoomRetryContext),
     DismissJoinError,
     LeaveRoom,

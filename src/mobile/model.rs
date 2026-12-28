@@ -107,7 +107,8 @@ fn notices(state: &Snack) -> Vec<Value> {
             1 => " 1 other room also failed.".into(),
             others => format!(" {others} other rooms also failed."),
         };
-        let buttons = if state.reconnecting { Vec::new() } else { vec![button("Retry join", object! { "a": "retry_join", "jid": *jid })] };
+        let mut buttons = if state.reconnecting { Vec::new() } else { vec![button("Retry join", object! { "a": "retry_join", "jid": *jid })] };
+        if state.unopened_room_jids().contains(&jid.as_str()) { buttons.push(button("Remove room", object! { "a": "close", "jid": *jid })); }
         notices.push(notice(format!("room {jid}"), &format!("Could not join {jid}: {reason} Messages will remain queued.{others}"), true, buttons));
     }
     if let Some(error) = &state.send_error {

@@ -21,7 +21,7 @@ pub enum Action {
     Reopen { jid: String },
     StartChat { jid: String },
     MemberChat { view: u64, name: String, jid: String },
-    /// Leaves a room, or closes a direct chat.
+    /// Leaves a room, drops one that was never entered, or closes a direct chat.
     Close { jid: String },
     Join { jid: String, save: bool },
     DismissJoin,
