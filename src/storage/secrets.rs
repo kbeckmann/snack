@@ -7,6 +7,8 @@
 //!   `secret-tool`, attributes `service` and `username`.
 //! - Windows: a generic Credential Manager entry named `{user}.{service}`,
 //!   holding the password as UTF-16.
+//! - Phone apps: whatever the app uses (see `mobile::host`), e.g. Keychain.
+//!
 //! Tests use an in-memory store per thread.
 
 use std::fmt;
@@ -27,6 +29,9 @@ impl fmt::Display for Error {
 }
 
 pub use backend::*;
+
+#[cfg(all(not(test), feature = "mobile"))]
+use crate::mobile::host::secrets as backend;
 
 #[cfg(test)]
 mod backend {
@@ -68,7 +73,7 @@ mod backend {
     }
 }
 
-#[cfg(all(not(test), target_os = "macos"))]
+#[cfg(all(not(test), feature = "desktop", target_os = "macos"))]
 mod backend {
     use super::Error;
     use std::ffi::c_void;
@@ -119,7 +124,7 @@ mod backend {
 }
 
 // Built on every Unix so it is always type-checked; used on non-macOS.
-#[cfg(all(not(test), unix))]
+#[cfg(all(not(test), feature = "desktop", unix))]
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod secret_tool {
     use super::Error;
@@ -157,12 +162,12 @@ mod secret_tool {
     }
 }
 
-#[cfg(all(not(test), unix, not(target_os = "macos")))]
+#[cfg(all(not(test), feature = "desktop", unix, not(target_os = "macos")))]
 mod backend {
     pub use super::secret_tool::{ delete, get, set };
 }
 
-#[cfg(all(not(test), windows))]
+#[cfg(all(not(test), feature = "desktop", windows))]
 mod backend {
     use super::Error;
     use std::ffi::c_void;
@@ -247,7 +252,7 @@ mod backend {
     }
 }
 
-#[cfg(all(not(test), not(unix), not(windows)))]
+#[cfg(all(not(test), feature = "desktop", not(unix), not(windows)))]
 mod backend {
     use super::Error;
     fn unsupported() -> Error { Error::Failed("no secret store on this platform".into()) }

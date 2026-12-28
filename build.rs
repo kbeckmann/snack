@@ -7,7 +7,8 @@ use std::{env, path::PathBuf, process::Command};
 fn main() {
     sqlite();
     println!("cargo:rerun-if-changed=macos/sealed_password.swift");
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") { return; }
+    // Mobile builds hand passwords to the host app instead.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") || env::var_os("CARGO_FEATURE_DESKTOP").is_none() { return; }
 
     let arch = match env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
         Ok("aarch64") => "arm64",

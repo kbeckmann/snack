@@ -7,7 +7,7 @@ use super::view::{View, backlog, caret_row, composer_rows};
 use crate::app::{AppState, RoomConnection, Selection};
 use crate::message::{ComposerAction, FindAction, JoinFormAction, LoginAction, SaveNoticeAction, SidebarAction, TranscriptAction};
 use crate::room::message::Message as Entry;
-use crate::ui::composer_keys::EditCommand;
+use crate::edit_history::EditCommand;
 use crate::{Message, Snack};
 
 /// Where typing goes. It follows from the state, so nothing can hold focus
@@ -668,7 +668,7 @@ impl View {
             KeyCode::Char('r') => { self.mark = None; vec![transcript(TranscriptAction::Quote(id))] }
             KeyCode::Char('o') | KeyCode::Enter => {
                 let mut links: Vec<String> = backlog(state).into_iter().flat_map(|log| log.messages()).filter_map(|entry| match entry {
-                    Entry::Chat { id: entry, body, .. } if *entry == id => Some(crate::ui::chat::parse_urls(body)),
+                    Entry::Chat { id: entry, body, .. } if *entry == id => Some(crate::text::links::parse_urls(body)),
                     _ => None,
                 }).flatten().filter(|(_, link)| *link).map(|(url, _)| url.to_string()).collect();
                 match links.len() {

@@ -20,27 +20,13 @@ use iced::keyboard::{self, Modifiers, key::Named};
 use iced::widget::text_editor::{Binding, Motion};
 
 use crate::Message;
+use crate::edit_history::EditCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform { MacOs, Windows, Linux }
 
 pub const CURRENT: Platform = if cfg!(target_os = "macos") { Platform::MacOs }
     else if cfg!(target_os = "windows") { Platform::Windows } else { Platform::Linux };
-
-/// Edits that need the composer's text, so the update handler performs them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditCommand {
-    /// Delete the selection, or else from the caret to a boundary.
-    DeleteWordBackward,
-    DeleteWordForward,
-    DeleteToLineStart,
-    /// Cocoa up/down: past the first/last line, go to the start/end.
-    Vertical { down: bool, select: bool },
-    /// Move by paragraph. Backward goes to the paragraph start (the previous
-    /// one when already there). Forward goes to the next paragraph's start
-    /// when `next_start`, otherwise to the paragraph end.
-    ParagraphStep { forward: bool, select: bool, next_start: bool },
-}
 
 fn edit(command: EditCommand) -> Option<Binding<Message>> {
     Some(Binding::Custom(Message::ComposerEdit(command)))

@@ -1,16 +1,21 @@
 //! Small operating-system helpers: per-user directories and opening links.
 
 use std::path::PathBuf;
-#[cfg(not(windows))]
+#[cfg(all(feature = "desktop", not(windows)))]
 use std::process::{ Command, Stdio };
 
 /// Snack's per-user directories, at the same places as before:
 /// macOS `~/Library/{Application Support,Caches}/org.snack.snack`, the XDG
 /// base directories on Linux and other Unix systems, and
 /// `%APPDATA%`/`%LOCALAPPDATA%` `\snack\snack\{config,data,cache}` on Windows.
+/// Phone apps say where they are.
 #[cfg_attr(test, allow(dead_code))]
 pub struct Dirs { pub config: PathBuf, pub data: PathBuf, pub cache: PathBuf }
 
+#[cfg(feature = "mobile")]
+pub fn dirs() -> Option<Dirs> { crate::mobile::host::dirs() }
+
+#[cfg(feature = "desktop")]
 pub fn dirs() -> Option<Dirs> {
     #[cfg(target_os = "macos")]
     {
@@ -40,13 +45,13 @@ fn env_dir(variable: &str) -> Option<PathBuf> {
     std::env::var_os(variable).map(PathBuf::from).filter(|path| path.is_absolute())
 }
 
-#[cfg(unix)]
+#[cfg(all(feature = "desktop", unix))]
 fn home() -> Option<PathBuf> {
     env_dir("HOME")
 }
 
 /// The command that opens a link in the default browser, with its arguments.
-#[cfg(not(windows))]
+#[cfg(all(feature = "desktop", not(windows)))]
 fn opener(url: &str) -> Vec<String> {
     #[cfg(target_os = "macos")]
     { vec!["open".into(), url.into()] }
@@ -64,9 +69,11 @@ fn is_web_link(url: &str) -> bool {
 /// Opens a web link without waiting for the browser.
 pub fn open_url(url: &str) -> Result<(), String> {
     if !is_web_link(url) { return Err("not a web link".into()); }
-    #[cfg(windows)]
+    #[cfg(feature = "mobile")]
+    { crate::mobile::host::open_url(url) }
+    #[cfg(all(feature = "desktop", windows))]
     { crate::windows_shell::open_url(url) }
-    #[cfg(not(windows))]
+    #[cfg(all(feature = "desktop", not(windows)))]
     {
         let command = opener(url);
         let mut child = Command::new(&command[0]).args(&command[1..])

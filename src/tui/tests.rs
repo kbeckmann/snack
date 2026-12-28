@@ -39,7 +39,7 @@ fn chat(jid: &str, bodies: &[&str]) -> crate::room::chat::Chat {
         jid: jid.into(), title: jid.split('@').next().unwrap().into(), unread: false, read_marker: None, read_boundary: None,
         parked_messages: Vec::new(),
         messages: bodies.iter().enumerate().map(|(index, body)| Entry::Chat {
-            id: index as i64 + 1, from: "alice".into(), body: (*body).into(), received: chrono::Utc::now(), status: ChatStatus::Confirmed,
+            id: index as i64 + 1, from: "alice".into(), body: (*body).into(), received: chrono::Utc::now(), status: crate::room::message::ChatStatus::Confirmed,
         }).collect(),
         oldest_loaded_id: None, local_cursor: None, has_older: false, at_live_tail: true, anchored_bottom: true,
         mam_in_flight: false, mam_exhausted: true, mam_cursor: None,

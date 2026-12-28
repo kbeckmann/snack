@@ -1,4 +1,4 @@
-use iced::{ Task, Theme };
+use iced::Task;
 use iced::widget::{ text_editor, Id };
 
 use crate::message::Message;
@@ -251,8 +251,8 @@ pub struct Snack
     pub(crate) body_drag: Option<(i64, text_editor::Cursor)>,
     // Transcript virtualization: measured row heights and the last reported
     // viewport, so the view builds only the rows near what is visible.
-    pub(crate) row_heights: crate::ui::virtual_rows::HeightCache,
-    pub(crate) transcript_viewport: Option<crate::ui::virtual_rows::Viewport>,
+    pub(crate) row_heights: crate::row_heights::HeightCache,
+    pub(crate) transcript_viewport: Option<crate::row_heights::Viewport>,
     // A press on a URL in a message body (row id, URL); it opens on release
     // unless the press turned into a text selection.
     pub(crate) link_press: Option<(i64, String)>,
@@ -347,7 +347,7 @@ pub struct Snack
     pub(crate) lightbox: Option<crate::lightbox::Lightbox>,
     // Animated GIF previews by URL, and whether one is in the shown
     // conversation (frames are only advanced then).
-    pub(crate) animations: std::collections::HashMap<String, crate::ui::animation::Animation>,
+    pub(crate) animations: std::collections::HashMap<String, crate::animation::Animation>,
     pub(crate) animated_in_view: bool,
     // Shown in a terminal (see crate::tui), which draws text itself: no
     // body editors are kept and images stay still.
@@ -583,7 +583,7 @@ impl Snack
 
         // On macOS, set the dock icon a moment after launch — setting it before
         // the event loop is running doesn't stick (see main::set_macos_dock_icon).
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", feature = "desktop"))]
         let startup = Task::batch([
             startup,
             delay_then(std::time::Duration::from_millis(250), Message::SetDockIcon),
@@ -614,7 +614,8 @@ impl Snack
         return "Snack".to_string();
     }
 
-    pub(crate) fn theme(&self) -> Theme
+    #[cfg(feature = "desktop")]
+    pub(crate) fn theme(&self) -> iced::Theme
     {
         return crate::ui::style::theme();
     }

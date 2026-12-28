@@ -7,8 +7,8 @@ use log::warn;
 use serde::{ Deserialize, Serialize };
 
 pub mod history;
-mod secrets;
-#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) mod secrets;
+#[cfg(all(feature = "desktop", target_os = "macos", not(test)))]
 mod sealed_password;
 
 const KEYRING_SERVICE: &str = "snack";
@@ -379,7 +379,7 @@ fn load_keyring_password(jid: &str) -> Result<Option<String>, String>
     }
 }
 
-#[cfg(not(all(target_os = "macos", not(test))))]
+#[cfg(not(all(feature = "desktop", target_os = "macos", not(test))))]
 fn save_keyring_password(jid: &str, password: &str) -> Result<(), String>
 {
     secrets::set(KEYRING_SERVICE, jid, password).map_err(|e| e.to_string())
@@ -396,7 +396,7 @@ fn delete_keyring_password(jid: &str) -> Result<(), String>
 // On macOS, saved passwords are sealed to a Secure Enclave key and opened with
 // Touch ID. The login keychain trusts an unsigned build only by its exact hash,
 // so it would ask for the keychain password after every rebuild.
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(all(feature = "desktop", target_os = "macos", not(test)))]
 fn sealed_password_path(jid: &str) -> Result<PathBuf, String>
 {
     let dir = config_path().and_then(|path| path.parent().map(|parent| parent.join("credentials")))
@@ -405,7 +405,7 @@ fn sealed_password_path(jid: &str) -> Result<PathBuf, String>
     Ok(dir.join(format!("{name}.sealed")))
 }
 
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(all(feature = "desktop", target_os = "macos", not(test)))]
 pub fn load_password(jid: &str) -> Result<Option<String>, String>
 {
     let path = sealed_password_path(jid)?;
@@ -431,14 +431,14 @@ pub fn load_password(jid: &str) -> Result<Option<String>, String>
     Ok(Some(password))
 }
 
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(all(feature = "desktop", target_os = "macos", not(test)))]
 pub fn save_password(jid: &str, password: &str) -> Result<(), String>
 {
     let sealed = sealed_password::seal(password)?;
     save_config_file(&sealed_password_path(jid)?, &sealed).map_err(|e| format!("Could not save the password: {e}"))
 }
 
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(all(feature = "desktop", target_os = "macos", not(test)))]
 pub fn delete_password(jid: &str) -> Result<(), String>
 {
     match fs::remove_file(sealed_password_path(jid)?) {
@@ -449,13 +449,13 @@ pub fn delete_password(jid: &str) -> Result<(), String>
     delete_keyring_password(jid)
 }
 
-#[cfg(not(all(target_os = "macos", not(test))))]
+#[cfg(not(all(feature = "desktop", target_os = "macos", not(test))))]
 pub fn load_password(jid: &str) -> Result<Option<String>, String> { load_keyring_password(jid) }
 
-#[cfg(not(all(target_os = "macos", not(test))))]
+#[cfg(not(all(feature = "desktop", target_os = "macos", not(test))))]
 pub fn save_password(jid: &str, password: &str) -> Result<(), String> { save_keyring_password(jid, password) }
 
-#[cfg(not(all(target_os = "macos", not(test))))]
+#[cfg(not(all(feature = "desktop", target_os = "macos", not(test))))]
 pub fn delete_password(jid: &str) -> Result<(), String> { delete_keyring_password(jid) }
 
 // Persist the user's intent before touching the credential. A failed cleanup

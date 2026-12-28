@@ -1,5 +1,6 @@
 //! Text helpers.
 pub mod case_fold;
+pub mod links;
 
 /// Lowercase hex SHA-256 of `bytes`, for stable file names.
 pub fn sha256_hex(bytes: &[u8]) -> String {

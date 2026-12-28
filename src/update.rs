@@ -150,7 +150,7 @@ pub(crate) fn url_at(text: &str, position: text_editor::Position) -> Option<Stri
 {
     let line = text.split('\n').nth(position.line)?;
     let mut start = 0;
-    for (part, is_url) in crate::ui::chat::parse_urls(line) {
+    for (part, is_url) in crate::text::links::parse_urls(line) {
         let end = start + part.len();
         if is_url && (start..=end).contains(&position.column) { return Some(part.to_owned()); }
         start = end;
@@ -879,7 +879,7 @@ impl Snack
             .or_else(|| self.saved_config.rooms.iter().find(|key| ::xmpp::jid_matches(key, jid)).map(String::as_str))
     }
 
-    fn room_is_joined(&self, room: &str) -> bool
+    pub(crate) fn room_is_joined(&self, room: &str) -> bool
     {
         matches!(self.room_connections.get(room), Some(RoomConnection::Joined))
     }
@@ -1090,7 +1090,7 @@ impl Snack
         }
     }
 
-    fn active_conv_jid(&self) -> Option<String>
+    pub(crate) fn active_conv_jid(&self) -> Option<String>
     {
         return match self.active
         {
@@ -1132,7 +1132,7 @@ impl Snack
         let mut wanted = Vec::new();
         for message in messages {
             let room::message::Message::Chat { body, .. } = message else { continue; };
-            for (part, is_url) in crate::ui::chat::parse_urls(body) {
+            for (part, is_url) in crate::text::links::parse_urls(body) {
                 if is_url && crate::media::is_web_link(part) && !self.previews.contains_key(part) && !wanted.iter().any(|w| w == part) {
                     wanted.push(part.to_string());
                 }
@@ -1154,12 +1154,17 @@ impl Snack
         if self.animations.is_empty() { return false; }
         let Some(backlog) = self.active_backlog() else { return false; };
         backlog.messages().iter().any(|message| match message {
-            room::message::Message::Chat { body, .. } => crate::ui::chat::parse_urls(body).into_iter()
+            room::message::Message::Chat { body, .. } => crate::text::links::parse_urls(body).into_iter()
                 .any(|(part, is_url)| is_url && self.animations.contains_key(part)),
             _ => false,
         })
     }
 
+    // Phone apps have their own image viewer.
+    #[cfg(not(feature = "desktop"))]
+    fn lightbox(&mut self, _: crate::message::LightboxAction) -> Task<Message> { Task::none() }
+
+    #[cfg(feature = "desktop")]
     fn lightbox(&mut self, action: crate::message::LightboxAction) -> Task<Message>
     {
         use crate::message::LightboxAction;
@@ -1214,7 +1219,7 @@ impl Snack
         Task::none()
     }
 
-    fn active_backlog(&self) -> Option<&dyn Backlog>
+    pub(crate) fn active_backlog(&self) -> Option<&dyn Backlog>
     {
         return match self.active
         {
@@ -1690,7 +1695,11 @@ impl Snack
         // wrapped/multiline text, dividers, badges and link controls.
         let token = crate::uuid::Uuid::new_v4();
         if let Some(find) = self.find.as_mut() { find.pending_scroll = Some(token); find.scroll_id = token; }
+        #[cfg(feature = "desktop")]
         return iced::advanced::widget::operate(crate::ui::search_scroll::SearchScroll::new(token));
+        // Phone apps are told to scroll there and answer with SearchViewport.
+        #[cfg(not(feature = "desktop"))]
+        return Task::none();
     }
 
     fn update_scroll_position(&mut self, at_bottom: bool, near_top: bool) -> Task<Message>
@@ -2168,9 +2177,9 @@ impl Snack
 
     // Platform editing commands from crate::ui::composer_keys. Positions are
     // logical lines (paragraphs) and byte columns.
-    fn composer_edit(&mut self, command: crate::ui::composer_keys::EditCommand)
+    fn composer_edit(&mut self, command: crate::edit_history::EditCommand)
     {
-        use crate::ui::composer_keys::EditCommand;
+        use crate::edit_history::EditCommand;
         use text_editor::{Action, Motion, Position};
         let text = self.message_input.text();
         let lines: Vec<&str> = text.split('\n').collect();
@@ -2465,7 +2474,7 @@ impl Snack
                 // The terminal shows the first frame; the others only take memory.
                 if self.terminal && let crate::media::Preview::Ready { frames, .. } = &mut preview { *frames = None; }
                 if let crate::media::Preview::Ready { frames: Some(frames), .. } = &preview {
-                    self.animations.insert(url.clone(), crate::ui::animation::Animation::new(frames));
+                    self.animations.insert(url.clone(), crate::animation::Animation::new(frames));
                 }
                 self.previews.insert(url, preview);
                 self.animated_in_view = self.conversation_has_animation();
@@ -3387,7 +3396,7 @@ impl Snack
                             && room::message::mentions(&body, &own_nick)
                         {
                             let room_name = room.split('@').next().unwrap_or(&room);
-                            crate::notifications::send(&format!("{} in {}", room::message::sender_label(&nick), room_name), &body);
+                            crate::notifications::send(&room, &format!("{} in {}", room::message::sender_label(&nick), room_name), &body);
                         }
 
                         // Keep the live tail pinned to the bottom for the active
@@ -3494,7 +3503,7 @@ impl Snack
                             if self.window_focused { "window focused, no alert" } else { "sending alert" });
                         if !self.window_focused
                         {
-                            crate::notifications::send(&self.chats[idx].title, &body);
+                            crate::notifications::send(&self.chats[idx].jid, &self.chats[idx].title, &body);
                         }
 
                         if is_active && !self.join_panel_visible() && self.chats[idx].at_live_tail && self.chats[idx].anchored_bottom
@@ -3780,7 +3789,7 @@ impl Snack
             Message::SetDockIcon =>
             {
                 // Runs on the main thread, after launch — see Snack::new.
-                #[cfg(target_os = "macos")]
+                #[cfg(all(target_os = "macos", feature = "desktop"))]
                 crate::set_macos_dock_icon();
             }
             Message::ForgetAutoLogin =>
@@ -4572,6 +4581,7 @@ impl Snack
                         if selection != self.selection_id { return Task::none(); }
                         Message::ClearSelection
                     }
+                    #[cfg(feature = "desktop")]
                     TranscriptAction::Scrolled { search, viewport } => {
                         if search != self.find.as_ref().map(|find| find.scroll_id) { return Task::none(); }
                         Message::MessagesScrolled(viewport)
@@ -4785,6 +4795,7 @@ impl Snack
                 };
                 return self.update_scroll_position(at_bottom && contains_tail, false);
             }
+            #[cfg(feature = "desktop")]
             Message::MessagesScrolled(viewport) =>
             {
                 if let Some(find) = self.find.as_mut() { find.pending_scroll = None; }
@@ -4793,7 +4804,7 @@ impl Snack
                 let overflow = viewport.content_bounds().height - viewport.bounds().height;
                 let offset = viewport.absolute_offset().y;
                 // Bottom-anchored: the offset is the distance from the end.
-                self.transcript_viewport = Some(crate::ui::virtual_rows::Viewport {
+                self.transcript_viewport = Some(crate::row_heights::Viewport {
                     context: self.composer_id, offset_from_bottom: offset, height: viewport.bounds().height,
                 });
                 // Only the actual end counts as the bottom. A share of the
@@ -4919,6 +4930,6 @@ impl Snack
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop"))]
 #[path = "update_tests.rs"]
 mod tests;

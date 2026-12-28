@@ -63,7 +63,9 @@ impl Dispatcher
     }
 }
 
-pub fn send(summary: &str, body: &str)
+/// Shows an alert. Clicking one only raises the window, so the conversation it
+/// belongs to matters just to phone apps.
+pub fn send(_conversation: &str, summary: &str, body: &str)
 {
     static DISPATCHER: Dispatcher = Dispatcher { sender: Mutex::new(None) };
     if DISPATCHER.send(Notice::new(summary, body), show) {

@@ -69,7 +69,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("--tui needs an interactive terminal".into());
     }
     let (sender, mut actions) = mpsc::unbounded::<Action<Message>>();
-    let mut runtime = Runtime::new(<crate::Executor as iced::Executor>::new()?, sender);
+    let mut runtime = Runtime::new(<crate::executor::Executor as iced::Executor>::new()?, sender);
     let (mut state, startup) = runtime.enter(Snack::new);
     state.terminal = true;
     state.images = term::true_color();

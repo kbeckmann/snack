@@ -4,6 +4,7 @@ use crate::xmpp;
 
 impl Snack
 {
+    #[cfg(feature = "desktop")]
     pub(crate) fn subscription(&self) -> iced::Subscription<Message>
     {
         let keyboard = iced::keyboard::listen().with((self.shortcut_context(), self.navigation_context(), self.focus_context()))
@@ -17,23 +18,6 @@ impl Snack
         // before the window actually closes.
         let window_close = iced::window::close_requests().map(Message::WindowCloseRequested);
         let activation = iced::Subscription::run(crate::instance::activation_events);
-
-        // Without a sender nothing can drain the queue (a new sender starts with
-        // it cleared), so polling would only rebuild the UI 40 times a second.
-        let command_retry = if self.xmpp_pending_commands.is_empty() || self.xmpp_cmd_tx.is_none() {
-            iced::Subscription::none()
-        } else {
-            iced::time::every(std::time::Duration::from_millis(25))
-                .map(|_| Message::FlushXmppCommands)
-        };
-
-        let history_retry = if self.pending_history_writes.is_empty() && self.pending_outbox_deletes.is_empty() && self.outbox_replay_pending.is_empty()
-            && !self.unqueued_dm_sends.iter().any(|send| send.dirty) && self.pending_message_errors.is_empty() && !self.rejected_sends.iter().any(|send| !send.saved) {
-            iced::Subscription::none()
-        } else {
-            iced::time::every(std::time::Duration::from_secs(5))
-                .map(|_| Message::RetryHistoryWrites)
-        };
 
         // Trackpad pinches (from the vendored iced_winit) zoom the lightbox.
         let pinches = iced::Subscription::run(|| iced::futures::StreamExt::map(iced_winit::gestures::pinches(), |step| {
@@ -60,25 +44,44 @@ impl Snack
         } else { iced::Subscription::none() };
         let keyboard = iced::Subscription::batch([keyboard, pinches, lightbox_frames, animation_ticks]);
 
-        match (&self.state, &self.xmpp_cmd_rx)
-        {
-            (AppState::Connecting | AppState::Connected, Some(cmd_rx)) =>
-            {
-                let xmpp_sub = iced::Subscription::run_with(
-                    cmd_rx.clone(),
-                    |cmd: &xmpp::CommandChannel|
-                    {
-                        let channel = cmd.clone();
-                        iced::futures::StreamExt::map(xmpp::connect(cmd.clone()), move |event| {
-                            Message::ScopedXmppEvent { channel: channel.clone(), event }
-                        })
-                    },
-                );
+        return iced::Subscription::batch([keyboard, window_focus, window_close, activation, self.engine_subscription()]);
+    }
 
-                return iced::Subscription::batch([keyboard, window_focus, window_close, activation, command_retry, history_retry, xmpp_sub]);
-            }
-            _ => return iced::Subscription::batch([keyboard, window_focus, window_close, activation, command_retry, history_retry]),
-        }
+    /// The connection and its retry timers, for every kind of interface.
+    pub(crate) fn engine_subscription(&self) -> iced::Subscription<Message>
+    {
+        // Without a sender nothing can drain the queue (a new sender starts with
+        // it cleared), so polling would only rebuild the UI 40 times a second.
+        let command_retry = if self.xmpp_pending_commands.is_empty() || self.xmpp_cmd_tx.is_none() {
+            iced::Subscription::none()
+        } else {
+            iced::time::every(std::time::Duration::from_millis(25))
+                .map(|_| Message::FlushXmppCommands)
+        };
+
+        let history_retry = if self.pending_history_writes.is_empty() && self.pending_outbox_deletes.is_empty() && self.outbox_replay_pending.is_empty()
+            && !self.unqueued_dm_sends.iter().any(|send| send.dirty) && self.pending_message_errors.is_empty() && !self.rejected_sends.iter().any(|send| !send.saved) {
+            iced::Subscription::none()
+        } else {
+            iced::time::every(std::time::Duration::from_secs(5))
+                .map(|_| Message::RetryHistoryWrites)
+        };
+
+        let connection = match (&self.state, &self.xmpp_cmd_rx)
+        {
+            (AppState::Connecting | AppState::Connected, Some(cmd_rx)) => iced::Subscription::run_with(
+                cmd_rx.clone(),
+                |cmd: &xmpp::CommandChannel|
+                {
+                    let channel = cmd.clone();
+                    iced::futures::StreamExt::map(xmpp::connect(cmd.clone()), move |event| {
+                        Message::ScopedXmppEvent { channel: channel.clone(), event }
+                    })
+                },
+            ),
+            _ => iced::Subscription::none(),
+        };
+        return iced::Subscription::batch([command_retry, history_retry, connection]);
     }
 }
 

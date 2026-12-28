@@ -1409,7 +1409,7 @@ fn caret(s: &Snack) -> (usize, usize) {
 
 #[test]
 fn native_word_and_line_deletion_removes_only_to_the_boundary_and_is_one_undo_step() {
-    use crate::ui::composer_keys::EditCommand;
+    use crate::edit_history::EditCommand;
     let mut s = composer_with("hello brave world", 0, 17);
     let _ = s.update(Message::ComposerEdit(EditCommand::DeleteWordBackward));
     assert_eq!(s.message_input.text(), "hello brave ");
@@ -1440,7 +1440,7 @@ fn native_word_and_line_deletion_removes_only_to_the_boundary_and_is_one_undo_st
 
 #[test]
 fn caret_commands_reach_document_and_paragraph_boundaries() {
-    use crate::ui::composer_keys::EditCommand;
+    use crate::edit_history::EditCommand;
     // macOS: moving up from the first line goes to the start (and selects).
     let mut s = composer_with("one two", 0, 4);
     let _ = s.update(Message::ComposerEdit(EditCommand::Vertical { down: false, select: true }));
@@ -1499,7 +1499,7 @@ fn caret_commands_reach_document_and_paragraph_boundaries() {
 #[test]
 fn focused_composer_routes_native_edit_keys_and_keeps_alt_arrows_for_conversations() {
     use crate::message::ComposerAction;
-    use crate::ui::composer_keys::EditCommand;
+    use crate::edit_history::EditCommand;
     use iced::keyboard::{Key, Modifiers, key::Named};
     let s = state();
     let word_delete = if cfg!(target_os = "macos") { Modifiers::ALT } else { Modifiers::CTRL };

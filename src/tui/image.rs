@@ -114,7 +114,7 @@ impl Cache {
     pub fn pictures(&self, state: &Snack, body: &str, columns: usize, rows: Option<usize>) -> Vec<Picture> {
         if !state.images { return Vec::new(); }
         let (columns, rows) = rows.map_or((columns.min(COLUMNS), ROWS), |rows| (columns.min(kitty::MOST), rows.min(kitty::MOST)));
-        crate::ui::chat::parse_urls(body).into_iter().filter(|(_, link)| *link).filter_map(|(url, _)| {
+        crate::text::links::parse_urls(body).into_iter().filter(|(_, link)| *link).filter_map(|(url, _)| {
             let Preview::Ready { path, thumb, width, height, .. } = state.previews.get(url)? else { return None; };
             let size = (f64::from(*width), f64::from(*height));
             // A cell is about eight points wide, and images count in points.

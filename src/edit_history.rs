@@ -2,6 +2,22 @@
 use iced::widget::text_editor::{self, Content};
 use std::time::{Duration, Instant};
 
+/// Edits that need the composer's text, so the update handler performs them.
+/// The keys for them are in `ui::composer_keys`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditCommand {
+    /// Delete the selection, or else from the caret to a boundary.
+    DeleteWordBackward,
+    DeleteWordForward,
+    DeleteToLineStart,
+    /// Cocoa up/down: past the first/last line, go to the start/end.
+    Vertical { down: bool, select: bool },
+    /// Move by paragraph. Backward goes to the paragraph start (the previous
+    /// one when already there). Forward goes to the next paragraph's start
+    /// when `next_start`, otherwise to the paragraph end.
+    ParagraphStep { forward: bool, select: bool, next_start: bool },
+}
+
 struct Snapshot {
     text: String,
     cursor: text_editor::Cursor,

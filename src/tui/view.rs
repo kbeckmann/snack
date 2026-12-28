@@ -8,7 +8,7 @@ use super::term::{self, Attribute, Color, MoveTo, Style};
 use super::text::{Line, bar, bold, color, current, danger, faint, found, found_here, offset_at, paragraph, plain, selected, warning, width, wrap};
 use crate::app::{AppState, RoomConnection, Selection};
 use crate::room::backlog::Backlog;
-use crate::room::message::{ChatStatus, EventKind, Message as Entry, mentions_cached, sender_label};
+use crate::room::message::{Message as Entry, mentions_cached, sender_label};
 use crate::{Message, Snack};
 
 const SIDEBAR: usize = 24;
@@ -441,7 +441,7 @@ impl View {
             let time = received.format("%H:%M ").to_string();
             match entry {
                 Entry::Event { kind, nick, .. } => {
-                    let text = event_text(kind, nick);
+                    let text = crate::labels::event(kind, nick);
                     for (index, range) in wrap(&text, columns.saturating_sub(8)).into_iter().enumerate() {
                         rows.push(Row { line: Line::new(if index == 0 { " " } else { "       " }, faint())
                             .then(if index == 0 { &time } else { "" }, faint()).then(&text[range], faint()), id: None, image: None });
@@ -494,12 +494,7 @@ impl View {
                             lines.push(line);
                         }
                     }
-                    let badge = match status {
-                        ChatStatus::Pending(_) | ChatStatus::Queued(_) => Some(("sending…", faint())),
-                        ChatStatus::Unconfirmed => Some(("not confirmed", faint())),
-                        ChatStatus::Failed(_) => Some(("not sent", danger())),
-                        ChatStatus::Sending(_) | ChatStatus::Confirmed | ChatStatus::Submitted(_) => None,
-                    };
+                    let badge = crate::labels::send_badge(status).map(|(badge, failed)| (badge, if failed { danger() } else { faint() }));
                     if let Some((badge, style)) = badge {
                         let badge = format!(" ({badge})");
                         let fits = lines.last().is_some_and(|line| line.width() + width(&badge) <= columns);
@@ -611,7 +606,7 @@ fn occurrences(text: &str, word: &str) -> Vec<Range<usize>> {
 /// Adds part of a message, underlining its links and picking out `words`.
 fn push_body(line: &mut Line, text: &str, range: Range<usize>, style: Style, words: &[Range<usize>], word_style: Style) {
     let mut at = 0;
-    for (part, link) in crate::ui::chat::parse_urls(text) {
+    for (part, link) in crate::text::links::parse_urls(text) {
         let (start, end) = (at.max(range.start), (at + part.len()).min(range.end));
         at += part.len();
         let style = if link { color(Color::Cyan).attribute(Attribute::Underlined) } else { style };
@@ -635,21 +630,6 @@ fn name_color(name: &str) -> Color {
     COLORS[name.bytes().fold(0usize, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte.into())) % COLORS.len()]
 }
 
-fn event_text(kind: &EventKind, nick: &str) -> String {
-    match kind {
-        EventKind::Joined => format!("* {nick} has joined the room"),
-        EventKind::Left => format!("* {nick} has left the room"),
-        EventKind::StatusChanged(show) => match show.as_deref() {
-            None => format!("* {nick} is now online"),
-            Some("away") => format!("* {nick} is now away"),
-            Some("xa") => format!("* {nick} is now extended away"),
-            Some("dnd") => format!("* {nick} is do not disturb"),
-            Some("chat") => format!("* {nick} is free for chat"),
-            Some(other) => format!("* {nick} status: {other}"),
-        },
-    }
-}
-
 /// The conversation's title between the buttons for the side lists.
 fn header(state: &Snack, layout: &Layout) -> Vec<Line> {
     let columns = layout.center;
@@ -665,7 +645,7 @@ fn header(state: &Snack, layout: &Layout) -> Vec<Line> {
             let mut title = title.then(&format!("#{}  ", room.title), bold()).then(&topic, faint()).fit(columns.saturating_sub(4)).then(" ", plain());
             title.push_target(if layout.members > 0 { "[»]" } else { "[«]" }, faint(), Target::Members);
             lines.push(title);
-            for notice in crate::ui::chat::privacy_notices(room.privacy) { lines.extend(paragraph(notice, columns, warning())); }
+            for notice in crate::labels::privacy_notices(room.privacy) { lines.extend(paragraph(notice, columns, warning())); }
         }
         Some(Selection::Chat(index)) => {
             let chat = &state.chats[index];

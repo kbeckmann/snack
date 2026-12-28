@@ -227,7 +227,7 @@ impl History
         // This database also owns the outgoing queue. A successful commit must
         // request durable storage before the composer is cleared or a send is
         // attempted; WAL/NORMAL can roll back commits after power loss.
-        #[cfg(target_os = "macos")]
+        #[cfg(target_vendor = "apple")]
         conn.execute_batch("PRAGMA fullfsync = ON;").map_err(|e| e.to_string())?;
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;")
             .map_err(|e| e.to_string())?;
@@ -457,6 +457,10 @@ impl History
         tx.execute("INSERT OR REPLACE INTO metadata (key, value) VALUES ('direct_chats_backfilled', '1')", [])?;
         tx.commit()
     }
+
+    /// Gives cached pages back to the system.
+    #[cfg(feature = "mobile")]
+    pub fn release_memory(&self) { let _ = self.conn.execute_batch("PRAGMA shrink_memory;"); }
 
     // A legacy database is claimed once; another account must use its own DB.
     pub fn claim_account(&self, account: &str) -> Result<bool, String>
@@ -1415,7 +1419,7 @@ mod tests
             assert_eq!(history.conn.query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0)).unwrap(), "wal");
             assert_eq!(history.conn.query_row("PRAGMA synchronous", [], |row| row.get::<_, i64>(0)).unwrap(), 2,
                 "queued sends require a synchronized WAL commit");
-            #[cfg(target_os = "macos")]
+            #[cfg(target_vendor = "apple")]
             assert_eq!(history.conn.query_row("PRAGMA fullfsync", [], |row| row.get::<_, i64>(0)).unwrap(), 1);
         };
         let first = History::open(&path).unwrap();

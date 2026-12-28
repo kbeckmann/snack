@@ -8,17 +8,11 @@ use crate::ui::style::button;
 use crate::app::FindState;
 use crate::media::Preview;
 use crate::{ Message, Selection, Snack, FIND_INPUT_ID, MESSAGE_SCROLL_ID, MESSAGE_INPUT_ID };
+use crate::labels;
+use crate::text::links::parse_urls;
 use crate::room::backlog::Backlog;
-use crate::room::message::{ ChatStatus, Message as RoomMessage, EventKind };
+use crate::room::message::Message as RoomMessage;
 use crate::ui::{ join, style };
-
-pub(crate) fn privacy_notices(privacy: ::xmpp::RoomPrivacy) -> Vec<&'static str>
-{
-    let mut notices = Vec::new();
-    if privacy.publicly_logged == Some(true) { notices.push("This room is publicly logged. Messages may be published outside this chat."); }
-    if privacy.non_anonymous == Some(true) { notices.push("This room exposes your real XMPP address to all participants."); }
-    notices
-}
 
 // Messages whose ids land in the active find result set are tinted; the focused
 // hit is tinted more strongly.
@@ -29,43 +23,6 @@ struct FindHighlight
     current_id: Option<i64>,
     pending_scroll: Option<crate::uuid::Uuid>,
     scroll_id: crate::uuid::Uuid,
-}
-
-// Split text into alternating (plain, url) fragments.
-pub(crate) fn parse_urls(body: &str) -> Vec<(&str, bool)>
-{
-    let mut parts = Vec::new();
-    let mut remaining = body;
-
-    // Check both schemes in one forward scan. Searching the entire remainder
-    // separately for an absent scheme makes dense link messages quadratic.
-    while let Some(start) = remaining.as_bytes().iter().enumerate().find_map(|(index, byte)| {
-        if !matches!(byte, b'h' | b'H') { return None; }
-        let tail = &remaining.as_bytes()[index..];
-        (tail.get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"http://"))
-            || tail.get(..8).is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"https://"))).then_some(index)
-    })
-    {
-        if start > 0
-        {
-            parts.push((&remaining[..start], false));
-        }
-
-        let url_text = &remaining[start..];
-        // Angle brackets and double quotes delimit URLs in prose; they are
-        // not part of a raw URI. Keep valid URL punctuation and percent escapes.
-        let end = url_text.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"')).unwrap_or(url_text.len());
-
-        parts.push((&remaining[start..start + end], true));
-        remaining = &remaining[start + end..];
-    }
-
-    if !remaining.is_empty()
-    {
-        parts.push((remaining, false));
-    }
-
-    return parts;
 }
 
 // A full-width horizontal rule with a centered caption, used to separate
@@ -159,9 +116,9 @@ fn render_messages<'a>(
     context: crate::uuid::Uuid,
     selection: crate::uuid::Uuid,
     viewport: Option<(f32, f32)>,
-    heights: &crate::ui::virtual_rows::HeightCache,
+    heights: &crate::row_heights::HeightCache,
     previews: &'a HashMap<String, Preview>,
-    animations: &'a HashMap<String, crate::ui::animation::Animation>,
+    animations: &'a HashMap<String, crate::animation::Animation>,
 ) -> Element<'a, Message>
 {
     let heights = heights.clone();
@@ -187,12 +144,12 @@ pub(crate) fn no_previews() -> &'static HashMap<String, Preview> {
 
 #[cfg(test)]
 thread_local! {
-    static NO_ANIMATIONS: &'static HashMap<String, crate::ui::animation::Animation> = Box::leak(Box::new(HashMap::new()));
+    static NO_ANIMATIONS: &'static HashMap<String, crate::animation::Animation> = Box::leak(Box::new(HashMap::new()));
 }
 
 /// No animations, for callers without any.
 #[cfg(test)]
-pub(crate) fn no_animations() -> &'static HashMap<String, crate::ui::animation::Animation> { NO_ANIMATIONS.with(|empty| *empty) }
+pub(crate) fn no_animations() -> &'static HashMap<String, crate::animation::Animation> { NO_ANIMATIONS.with(|empty| *empty) }
 
 /// The image thumbnails for a message body's links.
 fn thumbnails<'a>(body: &str, previews: &'a HashMap<String, Preview>) -> Vec<(&'a str, &'a std::path::Path, f32, f32)> {
@@ -224,9 +181,9 @@ fn render_messages_at_width<'a>(
     selection: crate::uuid::Uuid,
     size: iced::Size,
     viewport: Option<(f32, f32)>,
-    heights: &crate::ui::virtual_rows::HeightCache,
+    heights: &crate::row_heights::HeightCache,
     previews: &'a HashMap<String, Preview>,
-    animations: &'a HashMap<String, crate::ui::animation::Animation>,
+    animations: &'a HashMap<String, crate::animation::Animation>,
 ) -> Element<'a, Message>
 {
     let width = size.width;
@@ -432,18 +389,8 @@ fn render_messages_at_width<'a>(
                 // Keep badges out of the body when metadata leaves too little
                 // reading space. A narrow header can itself wrap without hiding
                 // timestamps, names, selection controls or delivery state.
-                let badge = match status {
-                    ChatStatus::Pending(_) | ChatStatus::Queued(_) => Some(
-                        text("sending…").size(11).color(Color::from_rgb(0.45, 0.48, 0.54)),
-                    ),
-                    ChatStatus::Unconfirmed => Some(
-                        text("not confirmed").size(11).color(Color::from_rgb(0.45, 0.48, 0.54)),
-                    ),
-                    ChatStatus::Failed(_) => Some(
-                        text("not sent").size(11).color(Color::from_rgb(0.75, 0.35, 0.35)),
-                    ),
-                    ChatStatus::Sending(_) | ChatStatus::Confirmed | ChatStatus::Submitted(_) => None,
-                };
+                let badge = labels::send_badge(status).map(|(label, failed)| text(label).size(11)
+                    .color(if failed { Color::from_rgb(0.75, 0.35, 0.35) } else { Color::from_rgb(0.45, 0.48, 0.54) }));
                 let metadata_width = time_width + nick_width + 16.0
                     + if selected.is_empty() { 0.0 } else { 18.0 }
                     + if badge.is_some() { 104.0 } else { 0.0 };
@@ -518,20 +465,7 @@ fn render_messages_at_width<'a>(
                 let time_label = text(timestamp).size(14).color(time_color)
                     .width(Length::Fixed(time_width));
 
-                let event_text = match kind
-                {
-                    EventKind::Joined => format!("* {} has joined the room", nick),
-                    EventKind::Left => format!("* {} has left the room", nick),
-                    EventKind::StatusChanged(show) => match show.as_deref()
-                    {
-                        None => format!("* {} is now online", nick),
-                        Some("away") => format!("* {} is now away", nick),
-                        Some("xa") => format!("* {} is now extended away", nick),
-                        Some("dnd") => format!("* {} is do not disturb", nick),
-                        Some("chat") => format!("* {} is free for chat", nick),
-                        Some(other) => format!("* {} status: {}", nick, other),
-                    },
-                };
+                let event_text = labels::event(kind, nick);
 
                 let event_label = text(event_text).size(14).color(event_color).wrapping(iced::widget::text::Wrapping::WordOrGlyph).width(Fill);
 
@@ -867,7 +801,7 @@ fn view_content(state: &Snack) -> Element<'_, Message>
             let mut header = column![row![topic, leave_btn]
                 .spacing(8)
                 .align_y(iced::Alignment::Center).width(Fill)].spacing(6);
-            for notice in privacy_notices(room.privacy) {
+            for notice in labels::privacy_notices(room.privacy) {
                 header = header.push(text(notice).size(13).color(Color::from_rgb(0.85, 0.56, 0.24)));
             }
             let topic_label = container(header)
@@ -954,6 +888,7 @@ fn view_content(state: &Snack) -> Element<'_, Message>
 mod tests
 {
     use super::*;
+    use crate::room::message::{ ChatStatus, EventKind };
     use iced::advanced::{widget::Tree, layout, Layout, Shell};
 
     #[test]
@@ -1214,7 +1149,7 @@ mod tests
         }).collect();
         let selected = HashSet::new();
         let renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(iced::Font::DEFAULT, iced::Pixels(14.0)));
-        let heights = crate::ui::virtual_rows::HeightCache::default();
+        let heights = crate::row_heights::HeightCache::default();
         let probe = |dragging: bool, viewport: Option<(f32, f32)>| {
             let mut widget = render_messages(&messages, Some(150), &[], None, true, None, &selected, &editors, dragging, false,
                 crate::uuid::Uuid::nil(), crate::uuid::Uuid::nil(), viewport, &heights, no_previews(), no_animations());

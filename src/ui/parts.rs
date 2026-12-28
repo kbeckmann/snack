@@ -3,6 +3,7 @@
 use iced::widget::{ button, container, row, stack, text, tooltip, Space };
 use iced::{ Color, Element, Fill };
 
+pub(crate) use crate::labels::initials;
 use crate::Message;
 use crate::ui::style::{ self, palette };
 
@@ -12,18 +13,9 @@ pub(crate) const BOLD: iced::Font = iced::Font { weight: iced::font::Weight::Bol
 /// The height of a side panel's top bar, the same on both sides.
 pub(crate) const TOP_BAR: f32 = 44.0;
 
-/// Up to two initials: the first letters of the first two words, or the
-/// first letter of a single word.
-pub(crate) fn initials(name: &str) -> String {
-    let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
-    let letters: String = words.iter().take(2).filter_map(|word| word.chars().next()).collect();
-    if letters.is_empty() { "?".into() } else { letters.to_uppercase() }
-}
-
 /// A stable color for an address or nickname.
 pub(crate) fn color_for(key: &str) -> Color {
-    let hash = key.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
-    palette::AVATARS[hash as usize % palette::AVATARS.len()]
+    palette::AVATARS[crate::labels::avatar_color(key)]
 }
 
 /// A round avatar with the name's first letter, colored by `key`.

@@ -5,7 +5,7 @@ use crate::xmpp;
 #[derive(Debug, Clone)]
 pub enum ComposerAction {
     Input(text_editor::Action),
-    Edit(crate::ui::composer_keys::EditCommand),
+    Edit(crate::edit_history::EditCommand),
     Undo,
     Redo,
     Send,
@@ -21,6 +21,7 @@ pub enum TranscriptAction {
     Drag { id: i64, point: iced::Point },
     Copy(crate::uuid::Uuid),
     Clear(crate::uuid::Uuid),
+    #[cfg(feature = "desktop")]
     Scrolled { search: Option<crate::uuid::Uuid>, viewport: iced::widget::scrollable::Viewport },
 }
 
@@ -154,7 +155,7 @@ pub enum Message
     // the update handler validates its identity before dispatching these.
     InputAction(text_editor::Action),
     // A platform-native editing command that needs the composer's text.
-    ComposerEdit(crate::ui::composer_keys::EditCommand),
+    ComposerEdit(crate::edit_history::EditCommand),
     UndoInput,
     RedoInput,
     CleanMessageInput,
@@ -221,8 +222,9 @@ pub enum Message
     CloseWithoutSaving,
     // Message-list scroll position changed; drives infinite-scroll paging and
     // live-tail re-bounding.
+    #[cfg(feature = "desktop")]
     MessagesScrolled(iced::widget::scrollable::Viewport),
-    // The same, reported by the terminal interface.
+    // The same, reported by the terminal interface and phone apps.
     TerminalScrolled { at_bottom: bool, near_top: bool },
     SearchViewport { token: crate::uuid::Uuid, at_bottom: bool },
     // A link's preview was checked (and downloaded if it is an image).

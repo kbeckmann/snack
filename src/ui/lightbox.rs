@@ -49,7 +49,7 @@ impl Operation<Message> for ThumbBounds {
 
 fn event(action: LightboxAction) -> Message { Message::Lightbox(action) }
 
-pub(crate) fn view<'a>(lightbox: &'a Lightbox, preview: Option<&'a Preview>, animation: Option<&crate::ui::animation::Animation>) -> Element<'a, Message> {
+pub(crate) fn view<'a>(lightbox: &'a Lightbox, preview: Option<&'a Preview>, animation: Option<&crate::animation::Animation>) -> Element<'a, Message> {
     let (t, _) = lightbox.progress();
     let backdrop = container(Space::new().width(Fill).height(Fill)).width(Fill).height(Fill)
         .style(move |_| container::Style { background: Some(Color { a: 0.88 * t, ..Color::BLACK }.into()), ..Default::default() });

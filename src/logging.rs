@@ -1,6 +1,9 @@
-//! A small stderr logger with RUST_LOG-style filters: comma-separated
+//! A small logger (to stderr, or to the phone app) with RUST_LOG-style filters: comma-separated
 //! `target=level` directives plus an optional bare default level, where the
 //! longest matching target prefix wins (e.g. `snack=debug,xmpp=debug,info`).
+#[cfg(feature = "desktop")]
+use std::io::Write;
+
 use log::{LevelFilter, Log, Metadata, Record};
 
 struct Logger {
@@ -50,7 +53,9 @@ impl Log for Logger {
 
     fn log(&self, record: &Record) {
         if !self.enabled(record.metadata()) { return; }
-        use std::io::Write;
+        #[cfg(feature = "mobile")]
+        crate::mobile::host::log(record);
+        #[cfg(feature = "desktop")]
         let _ = writeln!(std::io::stderr().lock(), "[{} {:5} {}] {}",
             chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ"), record.level(), record.target(), record.args());
     }

@@ -13,7 +13,6 @@ pub mod members;
 pub mod selection_area;
 pub(crate) mod search_scroll;
 pub(crate) mod virtual_rows;
-pub(crate) mod animation;
 pub(crate) mod lightbox;
 pub(crate) mod rubber_band;
 

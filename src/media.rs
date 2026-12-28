@@ -26,8 +26,10 @@ impl std::fmt::Debug for Frames {
 }
 
 /// Animations larger than this when decoded stay still.
+#[cfg(feature = "desktop")]
 const MAX_ANIMATION_BYTES: usize = 96 * 1024 * 1024;
 
+#[cfg(feature = "desktop")]
 /// Decode an animated GIF's frames, if it has more than one and they fit.
 fn frames(path: &Path) -> Option<Frames> {
     use image::AnimationDecoder;
@@ -61,10 +63,11 @@ pub const THUMB_W: f32 = 240.;
 pub const THUMB_H: f32 = 180.;
 /// Downloads running at once.
 pub const PARALLEL: usize = 3;
-/// The cache keeps images used in the last 30 days, at most 500 MB of them.
+/// The cache keeps images used in the last 30 days, at most 500 MB of
+/// them (200 MB on phones).
 /// Anyone in a room can post image links, so it must not grow without limit.
 pub const CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-pub const CACHE_MAX_BYTES: u64 = 500 * 1024 * 1024;
+pub const CACHE_MAX_BYTES: u64 = if cfg!(feature = "mobile") { 200 } else { 500 } * 1024 * 1024;
 /// A `.part` file older than this is left over from an interrupted download.
 const STALE_PART: Duration = Duration::from_secs(10 * 60);
 
@@ -125,6 +128,23 @@ fn upright(path: &Path) -> Option<PathBuf> {
     Some(target)
 }
 
+/// Phone apps decode images themselves, at the size they show them. Only the
+/// upright size is needed here, to make room for the image.
+#[cfg(feature = "mobile")]
+async fn ready(path: PathBuf) -> Option<Preview> {
+    tokio::task::spawn_blocking(move || {
+        use image::{ ImageDecoder, metadata::Orientation::* };
+        let (mut width, mut height) = dimensions(&path)?;
+        let mut decoder = image::ImageReader::open(&path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+        if matches!(decoder.orientation(), Ok(Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH)) {
+            (width, height) = (height, width);
+        }
+        let path: Arc<Path> = path.into();
+        Some(Preview::Ready { thumb: path.clone(), path, width, height, frames: None })
+    }).await.ok().flatten()
+}
+
+#[cfg(feature = "desktop")]
 async fn ready(path: PathBuf) -> Option<Preview> {
     tokio::task::spawn_blocking(move || {
         let shown = upright(&path).unwrap_or(path);
@@ -389,7 +409,8 @@ mod tests {
         let Preview::Ready { path, thumb, width, height, .. } = fetch(&url, &dir).await.unwrap() else { panic!("expected a preview"); };
         assert_eq!((width, height), (1200, 600));
         assert!(path.exists() && thumb.exists());
-        assert_eq!(dimensions(&thumb), Some((480, 240)));
+        // Phone apps shrink images themselves.
+        assert_eq!(dimensions(&thumb), Some(if cfg!(feature = "mobile") { (1200, 600) } else { (480, 240) }));
         // The second look uses the cache.
         assert!(matches!(fetch(&url, &dir).await.unwrap(), Preview::Ready { .. }));
         // Pages are not downloaded; a refused HEAD still works; fakes are dropped.
@@ -420,6 +441,7 @@ mod tests {
 
     // The renderer's own loader (vendored iced_graphics) also turns photos
     // upright, from the decoder's EXIF orientation.
+    #[cfg(feature = "desktop")]
     #[test]
     fn the_renderer_loads_rotated_photos_upright() {
         let handle = iced::widget::image::Handle::from_bytes(rotated_jpeg(40, 20));
@@ -427,6 +449,19 @@ mod tests {
         assert_eq!(buffer.dimensions(), (20, 40));
     }
 
+    // Phone apps turn photos themselves, so they get the original.
+    #[cfg(feature = "mobile")]
+    #[tokio::test]
+    async fn rotated_photos_keep_their_file_and_report_the_upright_size() {
+        let dir = temp_dir("upright");
+        let path = dir.join("photo.jpg");
+        std::fs::write(&path, rotated_jpeg(200, 100)).unwrap();
+        let Some(Preview::Ready { path: shown, width, height, .. }) = ready(path.clone()).await else { panic!("expected a preview"); };
+        assert_eq!((&*shown, width, height), (path.as_path(), 100, 200));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "desktop")]
     #[tokio::test]
     async fn rotated_photos_are_shown_upright_everywhere() {
         let dir = temp_dir("upright");
@@ -444,6 +479,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(feature = "desktop")]
     #[tokio::test]
     async fn animated_gifs_keep_their_frames_and_stills_do_not() {
         use image::{ codecs::gif::GifEncoder, Delay, Frame, RgbaImage };
