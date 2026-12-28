@@ -20,7 +20,13 @@ xcodebuild -project ios/Snack.xcodeproj -scheme Snack -configuration Release \
   -destination generic/platform=iOS -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build
 ```
 
-## Run on an iPhone
+## Sign it yourself
+
+Apple only lets apps on a phone that are signed with an Apple ID. There are two ways.
+
+### Build it in Xcode
+
+The easy one, and a free Apple ID is enough.
 
 1. Xcode > Settings > Accounts: add your Apple ID. A free one works; its apps expire after 7 days.
 2. Create `ios/Local.xcconfig` (git ignores it). The team ID is the "Organizational Unit" of your
@@ -38,6 +44,27 @@ xcodebuild -project ios/Snack.xcodeproj -scheme Snack -configuration Release \
    press Run (⌘R).
 5. With a free Apple ID, the first start is refused. Allow it under Settings > General > VPN &
    Device Management.
+
+### The `.ipa` from the Releases page
+
+It is not signed. Signing it needs a Mac with Xcode, a certificate, and a provisioning profile for
+your bundle identifier that names your phone. With a paid account you make the profile on
+developer.apple.com; with a free one Xcode makes it when you run any app with that identifier.
+These steps are not tested yet:
+
+```sh
+unzip snack-ios-unsigned.ipa
+cp <your>.mobileprovision Payload/Snack.app/embedded.mobileprovision
+plutil -replace CFBundleIdentifier -string <your bundle identifier> Payload/Snack.app/Info.plist
+security cms -D -i <your>.mobileprovision > profile.plist
+plutil -extract Entitlements xml1 -o entitlements.plist profile.plist
+security find-identity -v -p codesigning      # shows the name for the next line
+codesign --force --sign "Apple Development: <you>" --entitlements entitlements.plist Payload/Snack.app
+xcrun devicectl list devices
+xcrun devicectl device install app --device <your phone> Payload/Snack.app
+```
+
+## Simulator and GitHub
 
 For a simulator, first `rustup target add aarch64-apple-ios-sim`.
 

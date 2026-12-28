@@ -15,6 +15,27 @@ Desktop XMPP client, built with iced and libxmpp.
 - macOS app bundle and Dock icon.
 - Native iOS and Android apps on the same engine, new and not tried much yet.
 
+## Install
+
+Take a file from the repository's **Releases** page, or build it yourself:
+
+| System | File | From source |
+| --- | --- | --- |
+| Linux x86_64, ARM64 | `snack-linux-x86_64`, `snack-linux-aarch64` | [Building](#building-and-testing) |
+| Windows x86_64 | `snack-windows-x86_64.exe` | [Building](#building-and-testing) |
+| macOS | none | [Building](#building-and-testing), then `scripts/pack-macos-app.sh` |
+| Android 11+, 64-bit ARM | `snack-android-arm64.apk` | [Sign it yourself](android/README.md#sign-it-yourself) |
+| iOS 17+ | `snack-ios-unsigned.ipa` | [Sign it yourself](ios/README.md#sign-it-yourself) |
+
+- Linux: `chmod +x` the file, then run it.
+- Android: open the APK on the phone and allow the source. You can also replace its signature with
+  your own.
+- iOS: Apple only lets signed apps in, so the file does not install as it is. The easiest way is to
+  build it in Xcode with a free Apple ID.
+
+A name with `-testkey` means the APK was signed with a key made for that build only: remove the
+installed Snack first, which deletes its history and login.
+
 ## Keyboard and selection
 
 Use Cmd on macOS and Ctrl on other platforms for the primary shortcuts.

@@ -3,6 +3,7 @@ name: Phone apps
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md']
   # The release adds what this builds.
   workflow_call:
 

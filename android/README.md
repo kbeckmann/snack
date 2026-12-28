@@ -49,18 +49,24 @@ adb logcat -s snack AndroidRuntime
 Snack logs no texts, names or addresses. A debug build shows the engine's lines after
 `adb shell setprop log.tag.snack DEBUG`; those can hold private details.
 
-## Sign a release
+## Sign it yourself
 
-Use the release for daily use: it is smaller and cannot be debugged. Android only installs signed
-apps, and updates only with the same key. Make one in
-`android/` and keep a copy; git ignores both files:
+Android only installs signed apps, and updates only with the same key. With a key of your own nobody
+else can make an update for your Snack. Use a release for daily use: it is smaller than a debug
+build and cannot be debugged.
+
+Make a key once. Keep a copy of the file and its password: without them you cannot update.
 
 ```sh
+cd android
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"   # any JDK works
 "$JAVA_HOME/bin/keytool" -genkeypair -keystore snack.jks -alias snack \
   -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-`signing.properties`, next to it:
+### A build of your own
+
+Write `android/signing.properties` (git ignores it and `snack.jks`):
 
 ```
 storeFile = snack.jks
@@ -69,11 +75,28 @@ keyAlias = snack
 keyPassword = <password>
 ```
 
-`assembleRelease` then makes `app-release.apk`. A phone with the debug build must remove that first,
-which deletes its history and login.
+Then `./gradlew :app:assembleRelease` makes `app/build/outputs/apk/release/app-release.apk`.
 
-A new version needs a higher `versionCode` in `app/build.gradle.kts`, and `versionName` as in
-`Cargo.toml`.
+### An APK from the Releases page
+
+This replaces the signature it came with. It needs only the build tools of the Android SDK:
+
+```sh
+"$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks snack.jks --out snack.apk snack-android-arm64.apk
+"$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs snack.apk
+```
+
+### Install it
+
+```sh
+"$ANDROID_HOME/platform-tools/adb" install -r <the APK>
+```
+
+Or copy it to the phone and open it there. A phone that has Snack with another key, such as a debug
+build, must remove it first, which deletes its history and login.
+
+For a new version of your own, raise `versionCode` in `app/build.gradle.kts`, and set `versionName`
+as in `Cargo.toml`.
 
 ## Builds on GitHub
 
