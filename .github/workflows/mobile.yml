@@ -1,0 +1,114 @@
+name: Phone apps
+
+on:
+  push:
+    branches: [main]
+  # The release adds what this builds.
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  CARGO_TERM_COLOR: never
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Install the Rust target and Android tools
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370" > /dev/null
+
+      # Android only installs signed apps, and updates only with the same key.
+      # Without the key in the secrets a new one is made for this build only.
+      - name: Prepare the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/snack.jks"
+            echo "APK=snack-android-arm64.apk" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ANDROID_KEYSTORE secret: signed with a throwaway key, so it cannot update an installed Snack."
+            PASSWORD=$(openssl rand -hex 24)
+            echo "::add-mask::$PASSWORD"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/snack.jks" -alias snack -keyalg RSA -keysize 4096 \
+              -validity 10000 -dname "CN=Snack test build" -storepass "$PASSWORD" -keypass "$PASSWORD"
+            echo "APK=snack-android-arm64-testkey.apk" >> "$GITHUB_ENV"
+          fi
+          printf 'storeFile = %s\nstorePassword = %s\nkeyAlias = snack\nkeyPassword = %s\n' \
+            "$RUNNER_TEMP/snack.jks" "$PASSWORD" "$PASSWORD" > android/signing.properties
+
+      - name: Build and lint
+        working-directory: android
+        run: ./gradlew --no-daemon --no-configuration-cache --console=plain :app:assembleRelease :app:lintRelease
+
+      - name: Check the signature
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK"
+          sha256sum "$APK"
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/snack.jks" android/signing.properties
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snack-android-arm64
+          path: snack-android-arm64*.apk
+          if-no-files-found: error
+
+  # Not signed, which needs an Apple developer account: to install it, sign it
+  # yourself. It must not hold up a release.
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          xcodebuild -version
+
+      - name: Test the app's logic
+        run: sh ios/test.sh
+
+      - name: Build
+        run: |
+          xcodebuild -project ios/Snack.xcodeproj -scheme Snack -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build -quiet
+          mkdir -p ios/build/ipa/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/Snack.app ios/build/ipa/Payload/
+          (cd ios/build/ipa && zip -qry ../../../snack-ios-unsigned.ipa Payload)
+          shasum -a 256 snack-ios-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snack-ios-unsigned
+          path: snack-ios-unsigned.ipa
+          if-no-files-found: error

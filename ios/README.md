@@ -3,8 +3,7 @@
 A native app (Swift, UIKit and SwiftUI) around Snack's Rust engine. iOS 17 or newer, iPhone and
 iPad.
 
-It compiles for devices in Debug and Release. It has not run on a phone or a simulator yet, so
-expect some rough edges in layout and gestures.
+It has run in a simulator (iOS 27), but not on a phone yet, so expect some rough edges.
 
 ## Build
 
@@ -40,7 +39,10 @@ xcodebuild -project ios/Snack.xcodeproj -scheme Snack -configuration Release \
 5. With a free Apple ID, the first start is refused. Allow it under Settings > General > VPN &
    Device Management.
 
-Use a simulator only if you want to: `rustup target add aarch64-apple-ios-sim` first. Not tested.
+For a simulator, first `rustup target add aarch64-apple-ios-sim`.
+
+`.github/workflows/mobile.yml` builds an unsigned `.ipa` for every push to `main`, and for releases.
+It must be signed with your own Apple ID before it installs.
 
 ## Test
 

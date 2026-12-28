@@ -3,7 +3,7 @@
 A native app (Kotlin, Android's own views) around Snack's Rust engine. Android 11 (API 30) or
 newer, 64-bit ARM, phones and tablets.
 
-It has not run on a phone or an emulator yet, so expect some rough edges.
+It has run in an emulator (Android 17), but hardly on real phones yet, so expect some rough edges.
 
 No dependencies: the app is Snack's code, the engine and the Kotlin standard library. No AndroidX,
 no Compose, no Google services.
@@ -75,6 +75,18 @@ which deletes its history and login.
 A new version needs a higher `versionCode` in `app/build.gradle.kts`, and `versionName` as in
 `Cargo.toml`.
 
+## Builds on GitHub
+
+`.github/workflows/mobile.yml` builds a release APK for every push to `main`, and for releases. For
+updates to install over each other it needs your key, as two secrets in the repository's settings
+(Secrets and variables > Actions):
+
+- `ANDROID_KEYSTORE`: the output of `base64 -i snack.jks`
+- `ANDROID_KEYSTORE_PASSWORD`: its password, the same for the store and the key; the alias is `snack`
+
+Without them each build has a throwaway key and is called `-testkey`: it installs, but only after
+removing the Snack that is there.
+
 ## Test
 
 Both run on the Mac, in a new folder, without a phone or an account:
@@ -112,7 +124,8 @@ AndroidX or a second way for each.
 
 - Two plugins: Android 9.5.3 and Kotlin 2.5.0. The Gradle wrapper is pinned by checksum.
 - `gradle/verification-metadata.xml` pins every file the build downloads by SHA-256. It was made on
-  a Mac; `aapt2` has another file on Linux and Windows. After a version change:
+  a Mac. `aapt2` has another file on each system: Linux's is listed with the checksum Google
+  publishes beside it, Windows' is missing. After a version change, also update Linux's by hand:
 
   ```sh
   ./gradlew --no-configuration-cache --rerun-tasks --write-verification-metadata sha256 \
