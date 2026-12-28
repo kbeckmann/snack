@@ -7,18 +7,26 @@ import UIKit
     static let shared = ImageStore()
 
     private let cache = NSCache<NSString, UIImage>()
+    /// The size each image was last loaded in, for `preview`.
+    private var sizes: [String: Int] = [:]
     private var waiting: [String: [(UIImage?) -> Void]] = [:]
     /// Two at a time: decoding needs memory too.
     private let decoders: OperationQueue
 
     private init() {
-        cache.totalCostLimit = 48 * 1024 * 1024
+        cache.totalCostLimit = 24 * 1024 * 1024
         decoders = OperationQueue()
         decoders.maxConcurrentOperationCount = 2
         decoders.qualityOfService = .userInitiated
     }
 
-    func clear() { cache.removeAllObjects() }
+    func clear() {
+        cache.removeAllObjects()
+        sizes.removeAll()
+    }
+
+    /// The image in the size the transcript shows, if it is still loaded.
+    func preview(_ path: String) -> UIImage? { sizes[path].flatMap { loaded(path, pixels: $0) } }
 
     private static func key(_ path: String, _ pixels: Int) -> String { "\(pixels) \(path)" }
 
@@ -34,10 +42,26 @@ import UIKit
         decoders.addOperation {
             let image = Self.decode(path, pixels: pixels)
             DispatchQueue.main.async {
-                if let image, let bitmap = image.cgImage { self.cache.setObject(image, forKey: key as NSString, cost: bitmap.bytesPerRow * bitmap.height) }
+                if let image, let bitmap = image.cgImage {
+                    self.cache.setObject(image, forKey: key as NSString, cost: bitmap.bytesPerRow * bitmap.height)
+                    self.sizes[path] = pixels
+                }
                 for done in self.waiting.removeValue(forKey: key) ?? [] { done(image) }
             }
         }
+    }
+
+    /// Loads an image that is not kept: it is gone when its view lets go of it.
+    /// Cancel the operation when nobody waits for it any more.
+    func loadOnce(_ path: String, pixels: Int, done: @escaping @MainActor @Sendable (UIImage?) -> Void) -> Operation {
+        let job = BlockOperation()
+        job.addExecutionBlock { [weak job] in
+            guard job?.isCancelled == false else { return }
+            let image = Self.decode(path, pixels: pixels)
+            DispatchQueue.main.async { [weak job] in if job?.isCancelled != true { done(image) } }
+        }
+        decoders.addOperation(job)
+        return job
     }
 
     /// Reads an image so that its longer side has at most `pixels`, upright.
@@ -69,23 +93,29 @@ final class FileImageView: UIImageView {
     private final class Player { var stopped = false }
 
     private(set) var path: String?
+    /// Off for large images, which must not stay in the cache.
+    var keeps = true
+    private var job: Operation?
     private var pixels = 0
     private var player: Player?
     private var moves = false
     /// Off while the view is not on screen.
     var plays = false { didSet { if plays != oldValue { updatePlayback() } } }
 
-    func show(_ path: String, pixels: Int, failed: @escaping () -> Void) {
+    func show(_ path: String, pixels: Int, failed: @escaping @MainActor @Sendable () -> Void) {
         if path == self.path {
             // Only a larger size is worth loading again, over the old one.
             guard pixels > self.pixels else { return }
         } else { clear() }
         (self.path, self.pixels) = (path, pixels)
-        ImageStore.shared.load(path, pixels: pixels) { [weak self] image in
+        let done: @MainActor @Sendable (UIImage?) -> Void = { [weak self] image in
             guard let self, self.path == path else { return }
             guard let image else { return failed() }
             if self.player == nil { self.image = image }
         }
+        job?.cancel()
+        if keeps { ImageStore.shared.load(path, pixels: pixels, done: done) }
+        else { job = ImageStore.shared.loadOnce(path, pixels: pixels, done: done) }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard ImageStore.animates(path) else { return }
             DispatchQueue.main.async { [weak self] in
@@ -98,7 +128,8 @@ final class FileImageView: UIImageView {
 
     func clear() {
         stop()
-        (path, pixels, moves, image) = (nil, 0, false, nil)
+        job?.cancel()
+        (path, pixels, moves, image, job) = (nil, 0, false, nil, nil)
     }
 
     private func stop() {

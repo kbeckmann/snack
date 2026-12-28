@@ -101,6 +101,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func enteredBackground() {
         left = Date()
+        // What is on screen keeps its images; the rest is read again if needed.
+        ImageStore.shared.clear()
         model.send("background")
         endTask()
         // The system allows about 30 seconds. Until then messages still arrive

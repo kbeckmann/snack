@@ -63,13 +63,26 @@ final class ImageViewer: UIViewController, UIScrollViewDelegate, UIGestureRecogn
             bar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8),
         ])
 
-        // Enough to stay sharp when zoomed; 3000 pixels take up to 36 MB, and
-        // only while the viewer is open.
-        picture.show(source.path, pixels: min(3000, max(source.width, source.height))) { [weak self] in
+        picture.keeps = false
+        picture.plays = true
+    }
+
+    /// Loads the image at the size it has on the screen, or larger once it is
+    /// zoomed. 3000 pixels stay sharp and take up to 36 MB.
+    private func load(pixels: CGFloat) {
+        let most = min(3000, max(source.width, source.height, 1))
+        picture.show(source.path, pixels: Int(min(CGFloat(most), pixels.rounded(.up)))) { [weak self] in
             self?.missing()
             self?.close()
         }
-        picture.plays = true
+        // The small one from the transcript, until the sharp one is there.
+        if picture.image == nil { picture.image = ImageStore.shared.preview(source.path) }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // Not when something covers the viewer, such as the share sheet.
+        if isBeingDismissed { picture.clear() }
     }
 
     private func button(_ symbol: String, _ label: String, _ action: Selector) -> UIButton {
@@ -95,6 +108,7 @@ final class ImageViewer: UIViewController, UIScrollViewDelegate, UIGestureRecogn
         scroll.zoomScale = 1
         picture.frame = CGRect(x: 0, y: 0, width: width * scale, height: height * scale)
         scroll.contentSize = picture.frame.size
+        load(pixels: max(picture.frame.width, picture.frame.height) * max(1, traitCollection.displayScale))
         scroll.minimumZoomScale = 1
         // To the image's own pixels, and at least three times.
         scroll.maximumZoomScale = max(3, 1 / (scale * max(1, traitCollection.displayScale)) * 2)
@@ -108,7 +122,10 @@ final class ImageViewer: UIViewController, UIScrollViewDelegate, UIGestureRecogn
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { center() }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        center()
+        if scrollView.zoomScale > 1.2 { load(pixels: .infinity) }
+    }
 
     @objc private func tapped() {
         // VoiceOver needs the buttons.
