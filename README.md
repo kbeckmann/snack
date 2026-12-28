@@ -31,7 +31,7 @@ Take a file from the repository's **Releases** page, or build it yourself:
 - Android: open the APK on the phone and allow the source. You can also replace its signature with
   your own.
 - iOS: Apple only lets signed apps in, so the file does not install as it is. The easiest way is to
-  build it in Xcode with a free Apple ID.
+  build it in Xcode with a free Apple ID. The file is added some time after a release is out.
 
 A name with `-testkey` means the APK was signed with a key made for that build only: remove the
 installed Snack first, which deletes its history and login.

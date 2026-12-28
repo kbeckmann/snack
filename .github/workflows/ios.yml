@@ -1,0 +1,70 @@
+name: iOS app
+
+# GitHub often has no Mac free and then fails the job. So this is not part of
+# other builds: it runs by hand, and adds its file to a release once that is out.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  CARGO_TERM_COLOR: never
+
+jobs:
+  # Not signed, which needs an Apple account: to install it, sign it yourself.
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install the Rust target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          xcodebuild -version
+
+      - name: Test the app's logic
+        run: sh ios/test.sh
+
+      - name: Build
+        run: |
+          xcodebuild -project ios/Snack.xcodeproj -scheme Snack -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build -quiet
+          mkdir -p ios/build/ipa/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/Snack.app ios/build/ipa/Payload/
+          (cd ios/build/ipa && zip -qry ../../../snack-ios-unsigned.ipa Payload)
+          shasum -a 256 snack-ios-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snack-ios-unsigned
+          path: snack-ios-unsigned.ipa
+          if-no-files-found: error
+
+  attach:
+    if: github.event_name == 'workflow_run'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: snack-ios-unsigned
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          # The tag the release was made from.
+          tag_name: ${{ github.event.workflow_run.head_branch }}
+          files: snack-ios-unsigned.ipa

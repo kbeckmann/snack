@@ -64,14 +64,14 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}
 
-  mobile:
-    uses: ./.github/workflows/mobile.yml
+  android:
+    uses: ./.github/workflows/android.yml
     secrets: inherit
     permissions:
       contents: read
 
   release:
-    needs: [build, mobile]
+    needs: [build, android]
     runs-on: ubuntu-latest
 
     steps:

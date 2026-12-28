@@ -68,8 +68,8 @@ xcrun devicectl device install app --device <your phone> Payload/Snack.app
 
 For a simulator, first `rustup target add aarch64-apple-ios-sim`.
 
-`.github/workflows/mobile.yml` builds an unsigned `.ipa` for every push to `main`, and for releases.
-It must be signed with your own Apple ID before it installs.
+`.github/workflows/ios.yml` builds an unsigned `.ipa` after each release and adds it there, or by
+hand: Actions > iOS app > Run workflow. GitHub sometimes has no Mac free; then run it again.
 
 ## Test
 
