@@ -130,6 +130,23 @@ struct ChannelInner
     /// before the network is up) instead of dropping to the login form.
     retry_setup: bool,
     stop: tokio::sync::watch::Sender<bool>,
+    link: tokio::sync::watch::Sender<Link>,
+}
+
+/// What a phone tells the worker about its connection. The system there cuts
+/// connections of apps in the background, and networks change on the move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link
+{
+    /// Nothing to do.
+    Keep,
+    /// The network may have changed: check the session now, or end the wait
+    /// before the next attempt.
+    Check,
+    /// The session cannot have survived: connect again now.
+    Replace,
+    /// Close the session and stay offline until told otherwise.
+    Pause,
 }
 
 #[derive(Clone)]
@@ -137,6 +154,8 @@ pub struct CommandChannel(Arc<Mutex<ChannelInner>>);
 
 impl CommandChannel {
     pub fn request_stop(&self) { self.0.lock().unwrap().stop.send_replace(true); }
+    #[cfg_attr(feature = "desktop", allow(dead_code))]
+    pub fn set_link(&self, link: Link) { self.0.lock().unwrap().link.send_replace(link); }
 }
 
 impl std::fmt::Debug for CommandChannel
@@ -170,7 +189,8 @@ pub fn new_command_channel(jid: String, password: String, retry_setup: bool) -> 
 {
     let (tx, rx) = tokio::sync::mpsc::channel(100);
     let (stop, _) = tokio::sync::watch::channel(false);
-    (tx, CommandChannel(Arc::new(Mutex::new(ChannelInner { rx: Some(rx), jid, password, retry_setup, stop }))))
+    let (link, _) = tokio::sync::watch::channel(Link::Keep);
+    (tx, CommandChannel(Arc::new(Mutex::new(ChannelInner { rx: Some(rx), jid, password, retry_setup, stop, link }))))
 }
 
 #[derive(Debug, Clone)]
@@ -567,6 +587,7 @@ async fn run_session_commands(
     bridge_tx: &tokio::sync::mpsc::Sender<XmppEvent>,
     nick: &str,
     generation: u64,
+    link: &mut tokio::sync::watch::Receiver<Link>,
 ) -> SessionOutcome
 {
     let mut ready = false;
@@ -669,6 +690,15 @@ async fn run_session_commands(
                     None => break SessionOutcome::LoggedOut,
                 }
             }
+            link = next_link(link) =>
+            {
+                if link != Link::Check { break SessionOutcome::Dropped; }
+                ping.reset();
+                if let Err(e) = keep_alive_probe(client).await {
+                    error!("Keep-alive probe after a network change failed, treating session as dropped: {}", e);
+                    break SessionOutcome::Dropped;
+                }
+            }
             _ = suspend_check.tick() =>
             {
                 let Some(suspended) = suspend.check() else { continue; };
@@ -700,6 +730,22 @@ async fn run_session_commands(
         }
     };
 
+}
+
+/// The next thing to do about the connection. Never ends if nobody says.
+async fn next_link(link: &mut tokio::sync::watch::Receiver<Link>) -> Link
+{
+    loop {
+        if link.changed().await.is_err() { return std::future::pending().await; }
+        let next = *link.borrow_and_update();
+        if next != Link::Keep { return next; }
+    }
+}
+
+/// Ends when a connection being set up is of no use any more.
+async fn setup_overtaken(link: &mut tokio::sync::watch::Receiver<Link>)
+{
+    while next_link(link).await == Link::Check {}
 }
 
 async fn keep_alive_probe(client: &mut ::xmpp::XmppClient) -> Result<(), ::xmpp::XmppError>
@@ -773,6 +819,7 @@ async fn run_session(
     established: bool,
     generation: u64,
     stop: &mut tokio::sync::watch::Receiver<bool>,
+    link: &mut tokio::sync::watch::Receiver<Link>,
 ) -> SessionOutcome
 {
     let bound_jid = client.get_jid().to_string();
@@ -780,7 +827,7 @@ async fn run_session(
     let events = forward_session_events(event_rx, bridge_tx, &bound_jid, established, generation);
     tokio::pin!(events);
     let result = run_while_ui_connected(bridge_tx, run_until_stopped(stop, drive_session_events(
-        events.as_mut(), run_session_commands(&mut client, cmd_rx, bridge_tx, nick, generation),
+        events.as_mut(), run_session_commands(&mut client, cmd_rx, bridge_tx, nick, generation, link),
     ))).await;
     let (outcome, events_finished) = match result {
         Some(Some(result)) => result,
@@ -826,13 +873,13 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
 {
     stream::channel(100, async move |mut output|
     {
-        let (cmd_rx, jid, password, retry_setup, mut stop) =
+        let (cmd_rx, jid, password, retry_setup, mut stop, mut link) =
         {
             let mut inner = cmd.0.lock().unwrap();
             let rx = inner.rx.take();
             let jid = std::mem::take(&mut inner.jid);
             let password = std::mem::take(&mut inner.password);
-            (rx, jid, password, inner.retry_setup, inner.stop.subscribe())
+            (rx, jid, password, inner.retry_setup, inner.stop.subscribe(), inner.link.subscribe())
         };
 
         if *stop.borrow() {
@@ -876,14 +923,26 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
 
                 loop
                 {
+                    if *link.borrow_and_update() == Link::Pause {
+                        log::info!("Offline until the app is used again");
+                        tokio::select! {
+                            _ = stop.wait_for(|stopped| *stopped) => return,
+                            _ = bridge_tx.closed() => return,
+                            _ = link.wait_for(|link| *link != Link::Pause) => {}
+                        }
+                        backoff = INITIAL_BACKOFF;
+                    }
                     // Bound the setup path with a timeout. On expiry the in-flight
                     // future is dropped, cancelling the stalled connect, and we
                     // synthesize a transient error so the existing Err arm handles
                     // it (retry when reconnecting, drop to login on first connect).
-                    let result = match run_while_ui_connected(&bridge_tx, run_until_stopped(&mut stop, tokio::time::timeout(
-                        SETUP_TIMEOUT,
-                        ::xmpp::XmppClient::new(&jid, &password),
-                    ))).await.flatten()
+                    let setup = async {
+                        tokio::select! {
+                            result = tokio::time::timeout(SETUP_TIMEOUT, ::xmpp::XmppClient::new(&jid, &password)) => result,
+                            _ = setup_overtaken(&mut link) => Ok(Err(::xmpp::XmppError::Timeout("the network changed".into()))),
+                        }
+                    };
+                    let result = match run_while_ui_connected(&bridge_tx, run_until_stopped(&mut stop, setup)).await.flatten()
                     {
                         None => return,
                         Some(Ok(result)) => result,
@@ -910,7 +969,7 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
                             backoff = INITIAL_BACKOFF;
 
                             if established { generation = generation.wrapping_add(1); }
-                            let outcome = run_session(client, event_rx, &mut cmd_rx, &bridge_tx, established, generation, &mut stop).await;
+                            let outcome = run_session(client, event_rx, &mut cmd_rx, &bridge_tx, established, generation, &mut stop, &mut link).await;
                             established = true;
 
                             match outcome
@@ -958,6 +1017,7 @@ pub fn connect(cmd: CommandChannel) -> impl iced::futures::Stream<Item = XmppEve
                     {
                         _ = stop.wait_for(|stopped| *stopped) => return,
                         _ = bridge_tx.closed() => return,
+                        _ = next_link(&mut link) => backoff = INITIAL_BACKOFF,
                         _ = tokio::time::sleep(backoff) =>
                         {
                             backoff = (backoff * 2).min(if established { MAX_BACKOFF } else { MAX_SETUP_BACKOFF });
@@ -1005,6 +1065,34 @@ pub(crate) async fn forward_message_for_test(event: ::xmpp::XmppEvent) -> XmppEv
 mod tests
 {
     use super::*;
+
+    #[tokio::test]
+    async fn the_phone_decides_when_the_connection_is_used()
+    {
+        let (link, mut seen) = tokio::sync::watch::channel(Link::Keep);
+        let soon = Duration::from_millis(20);
+        link.send_replace(Link::Check);
+        assert_eq!(next_link(&mut seen).await, Link::Check);
+        // Said once, done once; and a check does not end a setup.
+        assert!(tokio::time::timeout(soon, next_link(&mut seen)).await.is_err());
+        link.send_replace(Link::Check);
+        assert!(tokio::time::timeout(soon, setup_overtaken(&mut seen)).await.is_err());
+        for end in [Link::Replace, Link::Pause] {
+            link.send_replace(end);
+            tokio::time::timeout(soon, setup_overtaken(&mut seen)).await.unwrap();
+        }
+        // The desktop never says anything, and its channel may close.
+        drop(link);
+        assert!(tokio::time::timeout(soon, next_link(&mut seen)).await.is_err());
+
+        // While paused, nothing connects, and logging out still works.
+        let (_commands, channel) = new_command_channel("me@chat.invalid".into(), "x".into(), true);
+        channel.set_link(Link::Pause);
+        let mut events = Box::pin(connect(channel.clone()));
+        assert!(tokio::time::timeout(Duration::from_millis(100), iced::futures::StreamExt::next(&mut events)).await.is_err());
+        channel.request_stop();
+        tokio::time::timeout(Duration::from_secs(2), async { while iced::futures::StreamExt::next(&mut events).await.is_some() {} }).await.unwrap();
+    }
 
     #[test]
     fn only_a_refused_login_is_a_wrong_password()
