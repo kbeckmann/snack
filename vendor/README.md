@@ -99,6 +99,8 @@ iced_wgpu:
 - `src/window/compositor.rs`: three drawables instead of two (`desired_maximum_frame_latency: 2`), so a frame
   presented as the window gets covered cannot stall the next one for 1 s.
 - `src/image/cache.rs`: upload buffers are freed after each image instead of kept for good. A few photos left 200 MB.
+- `src/image/raster.rs`: images over 2 megapixels are freed as soon as they are no longer drawn, not when the
+  next image loads.
 
 Small crates, to build without warnings:
 

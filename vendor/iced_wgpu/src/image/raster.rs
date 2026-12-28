@@ -50,16 +50,22 @@ impl Memory {
     }
 }
 
+/// Images of more pixels are dropped as soon as they are not drawn.
+const LARGE: u64 = 2_000_000;
+
 #[derive(Debug, Default)]
 pub struct Cache {
     map: FxHashMap<image::Id, Memory>,
     hits: FxHashSet<image::Id>,
+    /// Those used since the last `trim`, which is once a frame.
+    recent: FxHashSet<image::Id>,
     should_trim: bool,
 }
 
 impl Cache {
     pub fn get_mut(&mut self, handle: &image::Handle) -> Option<&mut Memory> {
         let _ = self.hits.insert(handle.id());
+        let _ = self.recent.insert(handle.id());
 
         self.map.get_mut(&handle.id())
     }
@@ -67,6 +73,7 @@ impl Cache {
     pub fn insert(&mut self, handle: &image::Handle, memory: Memory) {
         let _ = self.map.insert(handle.id(), memory);
         let _ = self.hits.insert(handle.id());
+        let _ = self.recent.insert(handle.id());
 
         self.should_trim = true;
     }
@@ -80,7 +87,21 @@ impl Cache {
         atlas: &mut Atlas,
         on_drop: impl Fn(Arc<wgpu::BindGroup>),
     ) {
-        // Only trim if new entries have landed in the `Cache`
+        let recent = std::mem::take(&mut self.recent);
+
+        for (id, memory) in &self.map {
+            let Size { width, height } = memory.dimensions();
+
+            if u64::from(width) * u64::from(height) > LARGE
+                && !recent.contains(id)
+            {
+                let _ = self.hits.remove(id);
+                self.should_trim = true;
+            }
+        }
+
+        // Only trim if new entries have landed in the `Cache`, or if large
+        // ones are no longer drawn
         if !self.should_trim {
             return;
         }
