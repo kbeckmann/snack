@@ -32,3 +32,6 @@ target
 /icon/snack-transparent-1024.png
 # Scratch files from profiling and debugging sessions.
 /.tmp
+# Build products and personal settings of the iOS app.
+/ios/build
+xcuserdata
