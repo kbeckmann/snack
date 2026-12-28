@@ -12,8 +12,8 @@ class SnackApp : Application() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return images.shrink()
+        // What is on screen keeps its images; the rest is read again if needed.
         images.clear()
-        model.send("low_memory")
+        if (level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) model.send("low_memory")
     }
 }

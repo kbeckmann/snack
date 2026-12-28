@@ -29,33 +29,42 @@ class ImageStore {
     private val main = Handler(Looper.getMainLooper())
     /** Two at a time: decoding needs memory too. */
     private val decoders = Executors.newFixedThreadPool(2) { Thread(it, "snack-images").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
-    private val cache = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+    private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
 
     fun clear() = cache.evictAll()
-    fun shrink() = cache.trimToSize(cache.maxSize() / 4)
 
     /**
      * Calls [done] on the main thread, at once if the image is there already,
      * and with null if there is no such image. Its longer side has at most
      * [pixels]. Moving images are made anew each time, as each has its own
      * state; only those on screen exist.
+     *
+     * Large images are not to be kept ([keep]): they belong to the caller, who
+     * frees them with [free].
      */
-    fun load(path: String, pixels: Int, done: (Drawable?) -> Unit): Request {
+    fun load(path: String, pixels: Int, keep: Boolean = true, done: (Drawable?) -> Unit): Request {
         val request = Request(done)
         val key = "$pixels $path"
-        cache.get(key)?.let { done(drawable(it)); return request }
+        if (keep) cache.get(key)?.let { done(drawable(it)); return request }
         decoders.execute {
             if (request.isCancelled) return@execute
             val image = decode(path, pixels)
             main.post {
-                if (image is Bitmap) cache.put(key, image)
+                if (keep && image is Bitmap) cache.put(key, image)
                 if (!request.isCancelled) request.done(if (image is Bitmap) drawable(image) else image as Drawable?)
+                else if (!keep) (image as? Bitmap)?.recycle()
             }
         }
         return request
     }
+
+    /** The image in the size the transcript shows, if it is still loaded. */
+    fun preview(path: String): Drawable? = cache.snapshot().entries.lastOrNull { it.key.substringAfter(' ') == path }?.let { drawable(it.value) }
+
+    /** Gives an image's memory back now; the garbage collector may take long. */
+    fun free(image: Drawable?) { (image as? BitmapDrawable)?.bitmap?.recycle() }
 
     // Drawn at exact places, so the screen's density does not matter.
     private fun drawable(bitmap: Bitmap) = BitmapDrawable(null as Resources?, bitmap)

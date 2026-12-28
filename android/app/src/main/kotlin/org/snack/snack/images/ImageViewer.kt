@@ -21,17 +21,22 @@ import org.snack.snack.R
 import org.snack.snack.engine.Row
 import org.snack.snack.ui.*
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 /** One image on the whole screen: pinch or double-tap to zoom, drag down or up
  * to close. */
 @SuppressLint("ViewConstructor")
-class ImageViewer(context: Context, val image: Row.Image, store: ImageStore, private val missing: () -> Unit, private val closed: () -> Unit) : FrameLayout(context) {
+class ImageViewer(context: Context, val image: Row.Image, private val store: ImageStore, private val missing: () -> Unit, private val closed: () -> Unit) : FrameLayout(context) {
     private val picture = Picture(context)
     private val bar = row(context)
     private var isClosing = false
     private var request: ImageStore.Request? = null
+    /** The size that was asked for. */
+    private var pixels = 0
+    /** Whether the image shown is the viewer's own, not one of the transcript. */
+    private var isOwn = false
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -47,11 +52,27 @@ class ImageViewer(context: Context, val image: Row.Image, store: ImageStore, pri
         addView(bar, LayoutParams(FILL, WRAP, Gravity.TOP))
         setEdges(Edges())
         alpha = 0f
-        // Enough to stay sharp when zoomed; 3000 pixels take up to 36 MB, and
-        // only while this is open.
-        request = store.load(image.path, min(3000, max(1, max(image.width, image.height)))) { loaded ->
-            if (loaded == null) { missing(); close() } else picture.drawable = loaded
+    }
+
+    /** Loads the image at the size it has on the screen, or larger once it is
+     * zoomed. 3000 pixels stay sharp and take up to 36 MB. */
+    private fun load(wanted: Int) {
+        val new = min(wanted, min(3000, max(1, max(image.width, image.height))))
+        if (new <= pixels) return
+        pixels = new
+        // The small one from the transcript, until the sharp one is there.
+        if (picture.drawable == null) picture.drawable = store.preview(image.path)
+        request?.cancel()
+        request = store.load(image.path, new, keep = false) { loaded ->
+            if (loaded == null) { missing(); close() } else show(loaded)
         }
+    }
+
+    private fun show(new: Drawable?) {
+        val old = picture.drawable
+        picture.drawable = new
+        if (isOwn) store.free(old)
+        isOwn = new != null
     }
 
     fun setEdges(edges: Edges) = bar.setPadding(dp(8) + edges.left, dp(4) + edges.top, dp(8) + edges.right, dp(8))
@@ -76,7 +97,7 @@ class ImageViewer(context: Context, val image: Row.Image, store: ImageStore, pri
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         request?.cancel()
-        picture.drawable = null
+        show(null)
     }
 
     private fun toggleBar() {
@@ -127,8 +148,7 @@ class ImageViewer(context: Context, val image: Row.Image, store: ImageStore, pri
                 zoom.move(detector.focusX - lastX, detector.focusY - lastY)
                 lastX = detector.focusX
                 lastY = detector.focusY
-                zoom.scaleTo(zoom.scale * detector.scaleFactor, lastX, lastY)
-                invalidate()
+                scaleTo(zoom.scale * detector.scaleFactor, lastX, lastY)
                 return true
             }
         }).apply { isQuickScaleEnabled = false }
@@ -139,7 +159,7 @@ class ImageViewer(context: Context, val image: Row.Image, store: ImageStore, pri
 
             override fun onDoubleTap(event: MotionEvent): Boolean {
                 val target = if (zoom.isFitted) min(zoom.maximum, 3f) else 1f
-                animateTo(zoom.scale, target) { zoom.scaleTo(it, event.x, event.y); invalidate() }
+                animateTo(zoom.scale, target) { scaleTo(it, event.x, event.y) }
                 return true
             }
 
@@ -157,6 +177,12 @@ class ImageViewer(context: Context, val image: Row.Image, store: ImageStore, pri
                 return true
             }
         })
+
+        private fun scaleTo(wanted: Float, atX: Float, atY: Float) {
+            zoom.scaleTo(wanted, atX, atY)
+            if (zoom.scale > 1.2f) load(Int.MAX_VALUE)
+            invalidate()
+        }
 
         private fun animateTo(from: Float, to: Float, step: (Float) -> Unit) {
             animation?.cancel()
@@ -176,6 +202,7 @@ class ImageViewer(context: Context, val image: Row.Image, store: ImageStore, pri
             animation?.cancel()
             scroller.forceFinished(true)
             zoom.fit(image.width, image.height, width, height)
+            if (width > 0 && height > 0) load(ceil(max(zoom.width, zoom.height)).toInt())
         }
 
         override fun onDraw(canvas: Canvas) {
