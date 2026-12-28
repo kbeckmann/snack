@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn cached_mentions_agree_with_mentions_per_body_and_nick() {
-        for (body, nick) in [("hello Éva!", "e\u{301}va"), ("hello Éva!", "eva"), ("hej kbeckmann", "kbeckmann"), ("hej kbeckmann", "other")] {
+        for (body, nick) in [("hello Éva!", "e\u{301}va"), ("hello Éva!", "eva"), ("hej astrid", "astrid"), ("hej astrid", "other")] {
             assert_eq!(mentions_cached(body, nick), mentions(body, nick));
             assert_eq!(mentions_cached(body, nick), mentions(body, nick), "second (cached) lookup");
         }
