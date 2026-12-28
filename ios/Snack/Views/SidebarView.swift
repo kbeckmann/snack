@@ -18,7 +18,9 @@ struct SidebarView: View {
             .padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 50)
             Divider().overlay(Color.footer)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                // Not lazy: a lazy stack kept showing old rows when a group got
+                // another id while the join sheet closed.
+                VStack(alignment: .leading, spacing: 2) {
                     ForEach(model.sidebar.groups) { group in section(group) }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 8)
