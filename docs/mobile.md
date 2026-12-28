@@ -1,10 +1,8 @@
 # The engine for phone apps
 
 `src/mobile/` runs Snack's engine without a window and offers it through a C interface,
-[`include/snack.h`](../include/snack.h). The iOS app (`ios/`) is the first client. Nothing in the
-interface belongs to iOS; an Android app can use it through JNI.
-
-**Android has never been compiled or run.** What a port needs is at the end.
+[`include/snack.h`](../include/snack.h). The iOS app (`ios/`) and the Android app (`android/`) use
+it. Nothing in the interface belongs to either.
 
 Build it with `--no-default-features --features mobile`. The features `desktop` (default) and
 `mobile` exclude each other. `mobile` leaves out iced's widgets, renderer, wgpu and winit.
@@ -159,30 +157,21 @@ new messages. Send `pause` shortly before the system stops the app: it disconnec
 `foreground` connects again, or checks the connection after a short absence. `network` checks it after
 a change of network.
 
-## Porting to Android
+## On Android
 
-What fits already: the engine and the interface know no Apple types, and everything the system
-decides comes from the app. Texts, grouping and colors are in Rust. Row deltas, drafts and requests
-work the same way in Kotlin.
+The app is in `android/`; see [android/README.md](../android/README.md). It compiles, and its JNI
+layer and logic are tested on a Mac. **It has never run on a phone.**
 
-What is needed:
+- `android/build-rust.sh` builds a `staticlib` and links it with `bridge.c` into `libsnack.so`. Only
+  `JNI_OnLoad` is exported. Memory pages can be 16 KB.
+- JNI only moves bytes, in `byte[]`: a Java string would change characters outside the basic plane.
+- The engine's thread stays attached to the JVM until its `stopped` event. Other threads attach for
+  one call.
+- `build.rs` keeps SQLite's temporary data in memory there, as Android has no `/tmp`.
+- `lookup_srv` uses `DnsResolver.rawQuery`, secrets use the Keystore.
 
-- The NDK, `rustup target add aarch64-linux-android` (and others), and a `cdylib`:
-  `cargo rustc --lib --no-default-features --features mobile --crate-type cdylib --target …`
-- A thin JNI layer in C or Kotlin: attach the calling thread to the JVM in the callback, copy bytes
-  to a `byte[]`, post to the main looper. Let new threads detach.
-- Keystore-backed storage for the secret requests.
-- `DnsResolver.rawQuery` (API 29) for `lookup_srv`. Status 2 falls back to the domain on port 5222.
-- `filesDir` and `cacheDir`; intents for links; notification channels.
-- `ConnectivityManager` for `network`; a foreground service to stay connected, or push.
-- `onTrimMemory` for `low_memory`; `ACTION_TIMEZONE_CHANGED` for `time_zone`.
+To check on a phone, because it was only read or compiled:
 
-To check, because it was only read:
-
-- `cfg(unix)` includes Android. In the shared code that is file permissions, folder syncing and
-  `localtime_r`. Desktop code (`secret-tool`, `xdg-open`, D-Bus, wgpu) depends on the `desktop`
-  feature.
-- `build.rs` compiles SQLite with `cc`, which needs the NDK's clang (`cargo-ndk` or `CC_…`).
-- bionic reads the time zone from a system property, and `tzset` after a change may need it.
-- Shared files are flushed with `fsync`; `F_FULLFSYNC` is for Apple systems only.
-- ring and tokio support Android; the versions used here were not tried.
+- File permissions, folder syncing and `localtime_r` (`cfg(unix)`).
+- The time zone: bionic reads it from a system property, and `tzset` after a change may need it.
+- TLS and sockets of ring and tokio.

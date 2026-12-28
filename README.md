@@ -13,7 +13,7 @@ Desktop XMPP client, built with iced and libxmpp.
 - Composer undo/redo; text selection across messages; whole-message copy.
 - Inline image previews and a full-window viewer.
 - macOS app bundle and Dock icon.
-- A native iOS app on the same engine, new and not tried much yet.
+- Native iOS and Android apps on the same engine, new and not tried much yet.
 
 ## Keyboard and selection
 
@@ -164,6 +164,9 @@ Icons and their scripts are in `icon/`.
 The iOS app is in `ios/`; see [ios/README.md](ios/README.md). It runs the same engine through a
 C interface ([docs/mobile.md](docs/mobile.md)). `sh scripts/check-mobile.sh` and `sh ios/test.sh`
 test it on a Mac.
+
+The Android app is in `android/` and uses the same interface; see
+[android/README.md](android/README.md). `sh android/test.sh` tests it on a Mac.
 
 `SNACK_PROFILE_DIR=<folder>` keeps settings, history, drafts and the lock in that folder, e.g. to run a second build next to your normal one.
 
