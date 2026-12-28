@@ -532,3 +532,29 @@ fn a_wrong_password_is_cleared_and_asked_for_again() {
         }
     }
 }
+
+#[test]
+fn direct_conversations_close_by_click_or_from_the_top_of_the_list() {
+    let (mut state, mut view) = in_room();
+    assert!(!shows(&view, &state, "[x]"), "a room is not left by a click");
+    click(&mut state, &mut view, " bob");
+    let chats = state.chats.len();
+    // The button stays in view beside a long name.
+    let title = std::mem::replace(&mut state.chats[1].title, "b".repeat(200));
+    assert!(shows(&view, &state, "b [x]"));
+    state.chats[1].title = title;
+    let (column, row) = place(&mut view, &state, "[x]");
+    for _ in 0..2 {
+        // A second click before the screen is drawn again closes nothing more.
+        send(&mut state, &mut view, Event::Press { column, row });
+        send(&mut state, &mut view, Event::Release { column, row });
+    }
+    assert_eq!(state.chats.len(), chats - 1);
+    assert!(state.chats.iter().all(|chat| chat.title != "bob"));
+    let Some(Selection::Chat(index)) = state.active else { panic!("no chat") };
+    let title = state.chats[index].title.clone();
+    assert_eq!(Palette::actions(&state).matches()[0].label, format!("Close {title}"));
+    control(&mut state, &mut view, 'k');
+    key(&mut state, &mut view, KeyCode::Enter);
+    assert_eq!(state.chats.len(), chats - 2);
+}

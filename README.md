@@ -72,7 +72,7 @@ On macOS, Home/End and Page Up/Down scroll without moving the caret.
 | Delete word / to line start; undo / redo | Ctrl-W / Ctrl-U; Ctrl-Z / Ctrl-Y |
 | Redraw / quit | Ctrl-L / Ctrl-Q or Ctrl-C |
 
-- Ctrl-W deletes a word here. Close a direct conversation from Ctrl-K.
+- Ctrl-W deletes a word here. Close a direct conversation with the `[x]` by its name, or from the top of the Ctrl-K list.
 - Images show below their message, sharp in Ghostty and kitty, else as colored blocks where the terminal has 24-bit color (`COLORTERM=truecolor`). In tmux, sharp images need `set -g allow-passthrough on`. V in browse mode shows one full size. GIFs stay still. As in the window, the linked server sees your IP address; `NO_COLOR=1` turns images and colors off.
 - Desktop notifications need a terminal that reports focus. In tmux: `set -g focus-events on`.
 - Click a conversation to open it, a name to message that person, a link or image to open it, `[«]` and `[»]` to show or hide the side lists, and the bottom line for all actions.

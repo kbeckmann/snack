@@ -669,7 +669,12 @@ fn header(state: &Snack, layout: &Layout) -> Vec<Line> {
         }
         Some(Selection::Chat(index)) => {
             let chat = &state.chats[index];
-            lines.push(title.then(&format!("{}  ", chat.title), bold()).then(&chat.jid, faint()));
+            // A long name leaves room for the button.
+            let name = &chat.title[..offset_at(&chat.title, columns.saturating_sub(title.width() + 4))];
+            title.push(name, bold());
+            title.push(" ", plain());
+            title.push_target("[x]", faint(), Target::Close(state.composer_id));
+            lines.push(title.then("  ", plain()).then(&chat.jid, faint()));
         }
         None => {}
     }

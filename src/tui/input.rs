@@ -44,6 +44,8 @@ pub enum Target {
     Item(usize, String),
     Sidebar,
     Members,
+    /// Closes the direct conversation that had this composer.
+    Close(crate::uuid::Uuid),
     JoinRoom,
     Link(String),
     Picture { id: i64, index: usize },
@@ -125,6 +127,10 @@ impl Palette {
                     }
                 }
             }
+            let context = state.composer_id;
+            if let (Some(Selection::Chat(index)), false) = (state.active, state.join_panel_visible()) {
+                add(format!("Close {}", state.chats[index].title), Message::CloseConversation { context });
+            }
             // Unread conversations first: that is where one usually goes.
             let rooms = state.rooms.iter().enumerate().map(|(index, room)| (Selection::Room(index), room.unread,
                 format!("Go to #{}", room.title), SidebarAction::SelectRoom(room.jid.clone())));
@@ -136,25 +142,20 @@ impl Palette {
                 add(if unread { format!("{label} (unread)") } else { label }, sidebar(action));
             }
             add("Join a room (Ctrl-N)".into(), sidebar(SidebarAction::ShowJoinPanel));
-            let context = state.composer_id;
             if state.active.is_some() && !state.join_panel_visible() {
                 add("Find in messages (Ctrl-F)".into(), Message::ToggleFind);
                 items.push(Item { label: "Browse messages: select, copy, quote, open links, view images (Ctrl-P)".into(), choice: Choice::Browse });
             }
             let mut add = |label: String, message: Message| items.push(Item { label, choice: Choice::Send(message) });
             if !state.join_panel_visible() {
-                match state.active {
-                    Some(Selection::Room(index)) => {
-                        let room = &state.rooms[index];
-                        for user in &room.users {
-                            if let Some(jid) = &user.jid {
-                                add(format!("Message {}", user.name), Message::OpenMemberChat { context, nick: user.name.clone(), jid: jid.clone() });
-                            }
+                if let Some(Selection::Room(index)) = state.active {
+                    let room = &state.rooms[index];
+                    for user in &room.users {
+                        if let Some(jid) = &user.jid {
+                            add(format!("Message {}", user.name), Message::OpenMemberChat { context, nick: user.name.clone(), jid: jid.clone() });
                         }
-                        add(format!("Leave #{}", room.title), Message::CloseConversation { context });
                     }
-                    Some(Selection::Chat(index)) => add(format!("Close {}", state.chats[index].title), Message::CloseConversation { context }),
-                    None => {}
+                    add(format!("Leave #{}", room.title), Message::CloseConversation { context });
                 }
             }
             for chat in &state.earlier_chats {
@@ -571,6 +572,7 @@ impl View {
             Target::Item(..) => Vec::new(),
             Target::Sidebar => self.toggle(state.saved_config.sidebar_collapsed, false, Message::ToggleSidebar),
             Target::Members => self.toggle(state.saved_config.members_collapsed, !state.saved_config.sidebar_collapsed, Message::ToggleMembers),
+            Target::Close(context) => vec![Message::CloseConversation { context }],
             Target::Link(url) => vec![Message::OpenUrl(url)],
             Target::Picture { id, index } => {
                 (self.mark, self.viewing) = (Some(id), Some(index));
