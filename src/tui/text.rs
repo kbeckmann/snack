@@ -170,6 +170,10 @@ pub fn current() -> Style {
     // A theme's blue can be too light for white text.
     if true_color() { Style::pixels([255, 255, 255], Some([45, 85, 140])).bold() } else { color(Color::White).on(Color::DarkBlue).bold() }
 }
+/// The bar at the bottom.
+pub fn bar() -> Style {
+    if true_color() { Style::pixels([190, 220, 200], Some([28, 62, 46])) } else { color(Color::Black).on(Color::DarkGreen) }
+}
 /// Messages selected for copying.
 pub fn selected() -> Style { color(Color::White).on(Color::DarkGrey) }
 /// Words that were searched for, and one's own name.

@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::image::{Cache, Picture};
 use super::input::{Focus, Palette, Picked, Target, focus};
 use super::term::{self, Attribute, Color, MoveTo, Style};
-use super::text::{Line, bold, color, current, danger, faint, found, found_here, offset_at, paragraph, plain, selected, warning, width, wrap};
+use super::text::{Line, bar, bold, color, current, danger, faint, found, found_here, offset_at, paragraph, plain, selected, warning, width, wrap};
 use crate::app::{AppState, RoomConnection, Selection};
 use crate::room::backlog::Backlog;
 use crate::room::message::{ChatStatus, EventKind, Message as Entry, mentions_cached, sender_label};
@@ -556,7 +556,7 @@ impl View {
     }
 
     fn status(&self, state: &Snack) -> Line {
-        let bar = plain().attribute(Attribute::Reverse);
+        let bar = bar();
         let who = state.own_jid().map(|jid| jid.split('/').next().unwrap_or(jid)).unwrap_or("Not connected");
         let presence = if state.reconnecting { " (reconnecting…)" } else { "" };
         let hint = if self.palette.is_some() { "Up/Down choose · Enter run · Esc back" }
@@ -571,7 +571,7 @@ impl View {
         let left = format!(" {who}{presence}  ");
         let right = self.notice.as_deref().unwrap_or(hint);
         let gap = self.size.0.saturating_sub(width(&left) + width(right) + 2);
-        Line::new(&left, bar).then(&" ".repeat(gap), bar).then(right, bar).filled()
+        Line::new(&left, bar.bold()).then(&" ".repeat(gap), bar).then(right, bar).filled()
     }
 }
 
