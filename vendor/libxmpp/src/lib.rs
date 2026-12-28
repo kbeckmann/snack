@@ -74,6 +74,7 @@ mod roster;
 mod recipient;
 
 pub use error::XmppError;
+pub use discovery::{ set_srv_lookup, SrvRecord };
 
 /// Maximum encoded full JID length, including `@` and `/` (RFC 7622 §3.1).
 pub const MAX_JID_BYTES: usize = 3071;

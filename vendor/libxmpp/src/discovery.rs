@@ -14,14 +14,62 @@ struct Target {
     weight: u16,
 }
 
+/// One SRV record found by the application; see [`set_srv_lookup`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SrvRecord {
+    pub host: String,
+    pub port: u16,
+    pub priority: u16,
+    pub weight: u16,
+}
+
+type SrvAnswer = std::pin::Pin<Box<dyn Future<Output = Option<Vec<SrvRecord>>> + Send>>;
+type SrvLookup = dyn Fn(String) -> SrvAnswer + Send + Sync;
+static SRV_LOOKUP: std::sync::RwLock<Option<std::sync::Arc<SrvLookup>>> = std::sync::RwLock::new(None);
+
+/// Let the application look up SRV records, for systems such as iOS and
+/// Android that do not list their nameservers. It gets the full record name
+/// and answers `None` (or no records) to use the domain itself on port 5222.
+pub fn set_srv_lookup(lookup: impl Fn(String) -> SrvAnswer + Send + Sync + 'static) {
+    *SRV_LOOKUP.write().unwrap_or_else(|poison| poison.into_inner()) = Some(std::sync::Arc::new(lookup));
+}
+
 pub(crate) async fn connect(domain: &str) -> Result<Tcp, XmppError> {
     let literal = domain.strip_prefix('[').and_then(|value| value.strip_suffix(']')).unwrap_or(domain);
     if literal.parse::<IpAddr>().is_ok() { return Tcp::new().connect(domain.into(), 5222).await; }
+    let lookup = SRV_LOOKUP.read().unwrap_or_else(|poison| poison.into_inner()).clone();
+    if let Some(lookup) = lookup { return connect_with_lookup(domain, &*lookup).await; }
     let Some(resolver) = Resolver::system(DNS_TIMEOUT) else {
         log::debug!("No system nameservers for SRV discovery, using address fallback");
         return Tcp::new().connect(domain.into(), 5222).await;
     };
     connect_with_resolver(domain, &resolver).await
+}
+
+// The application finds the records; the system resolves their addresses.
+async fn connect_with_lookup(domain: &str, lookup: &SrvLookup) -> Result<Tcp, XmppError> {
+    let query = format!("_xmpp-client._tcp.{}.", domain.trim_end_matches('.'));
+    let records = tokio::time::timeout(DNS_TIMEOUT, lookup(query)).await.ok().flatten().unwrap_or_default();
+    if records.is_empty() { return Tcp::new().connect(domain.into(), 5222).await; }
+    if records.iter().any(|record| matches!(record.host.as_str(), "." | "")) { return Err(unavailable()); }
+    let targets = records.into_iter().map(|record| Target {
+        host: record.host.trim_end_matches('.').into(), port: record.port, priority: record.priority, weight: record.weight,
+    }).collect();
+    let mut last_error = XmppError::Protocol("No usable XMPP server addresses were advertised.".into());
+    for target in order_targets(targets, &mut random_below) {
+        match tokio::time::timeout(DNS_TIMEOUT + ADDRESS_TIMEOUT, Tcp::new().connect(target.host, target.port)).await {
+            // TLS must check the domain of the account, not the advertised host.
+            Ok(Ok(Tcp::Connected(stream, _))) => return Ok(Tcp::Connected(stream, domain.into())),
+            Ok(Ok(_)) => unreachable!("a new connection is plain TCP"),
+            Ok(Err(error)) => last_error = error,
+            Err(_) => last_error = XmppError::Timeout("advertised XMPP server".into()),
+        }
+    }
+    Err(last_error)
+}
+
+fn unavailable() -> XmppError {
+    XmppError::Protocol("XMPP service is explicitly unavailable for this domain.".into())
 }
 
 async fn discover(domain: &str, resolver: &Resolver) -> Result<Option<Vec<Target>>, XmppError> {
@@ -35,7 +83,7 @@ async fn discover(domain: &str, resolver: &Resolver) -> Result<Option<Vec<Target
     for record in response.records {
         let Record::Srv { priority, weight, port, target } = record else { continue; };
         if target == "." {
-            return Err(XmppError::Protocol("XMPP service is explicitly unavailable for this domain.".into()));
+            return Err(unavailable());
         }
         targets.push(Target { host: target, port, priority, weight });
     }
@@ -216,6 +264,27 @@ mod tests {
         let queries = dns.queries.lock().unwrap();
         assert_eq!(queries[0], ("_xmpp-client._tcp.origin.test.".into(), dns::SRV));
         assert!(queries.contains(&("node.test.".into(), dns::A)));
+    }
+
+    #[tokio::test]
+    async fn records_from_the_application_connect_with_the_origin_identity() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let names = asked.clone();
+        let lookup = move |name: String| -> SrvAnswer {
+            names.lock().unwrap().push(name);
+            Box::pin(async move { Some(vec![SrvRecord { host: "127.0.0.1.".into(), port, priority: 0, weight: 0 }]) })
+        };
+        let connection = connect_with_lookup("origin.test", &lookup).await.unwrap();
+        let Tcp::Connected(stream, identity) = connection else { panic!("TCP before TLS"); };
+        assert_eq!((stream.peer_addr().unwrap().port(), identity.as_str()), (port, "origin.test"));
+        assert_eq!(*asked.lock().unwrap(), ["_xmpp-client._tcp.origin.test."]);
+        let refused = |_: String| -> SrvAnswer {
+            Box::pin(async { Some(vec![SrvRecord { host: ".".into(), port: 0, priority: 0, weight: 0 }]) })
+        };
+        assert!(matches!(connect_with_lookup("origin.test", &refused).await,
+            Err(XmppError::Protocol(message)) if message.contains("explicitly unavailable")));
     }
 
     #[tokio::test]

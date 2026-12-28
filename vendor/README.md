@@ -138,6 +138,7 @@ Our changes:
 - Hashing (SHA-1/256/512, HMAC) and random bytes from `ring`, instead of `sha1`, `sha2`, `hmac` and `getrandom`.
 - No dead-code warnings.
 - quick-xml 0.41 (the version Wayland's build also uses). Attribute values use `normalized_value`, which follows the XML 1.0 rule for line breaks and tabs.
+- `set_srv_lookup`: the application can answer the SRV lookup, for phones, which do not list their nameservers.
 - Many fixes: XML framing and namespaces, TLS/SASL and binding checks, stream errors,
   IQ replies, room lifecycle, discovery replies, stream-management acks.
 - Sends can wait for a stream ack, or a server ping when acks are not supported. The ping
