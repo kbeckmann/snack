@@ -140,7 +140,10 @@ class SidebarView(context: Context, private val model: AppModel, private val joi
                 ask("Leave ${row.title}?", "Leave Room") { model.send("close", "jid" to row.jid) }
             }
             Sidebar.Row.Kind.CHAT -> menu.item("Close Chat") { model.send("close", "jid" to row.jid) }
-            Sidebar.Row.Kind.PENDING -> menu.item("Retry Join") { model.send("retry_join", "jid" to row.jid) }
+            Sidebar.Row.Kind.PENDING -> {
+                if (row.failed) menu.item("Retry Join") { model.send("retry_join", "jid" to row.jid) }
+                menu.item("Remove Room") { model.send("close", "jid" to row.jid) }
+            }
             Sidebar.Row.Kind.EARLIER -> menu.item("Open Chat") { model.open(row) }
         }
     }
