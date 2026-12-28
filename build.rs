@@ -67,6 +67,8 @@ fn sqlite() {
         build.define(name, value);
     }
     if env::var("CARGO_CFG_TARGET_FAMILY").as_deref() == Ok("unix") { build.define("HAVE_LOCALTIME_R", None); }
+    // Android apps have no /tmp, so temporary tables and sorting stay in memory.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") { build.define("SQLITE_TEMP_STORE", Some("3")); }
     build.compile("sqlite3");
 }
 
