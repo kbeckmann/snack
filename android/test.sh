@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 OUT="$PWD/.tmp/android-test"
 rm -rf "$OUT"
 mkdir -p "$OUT/home" "$OUT/run" "$OUT/logic" "$OUT/classes"
-JDK="${JAVA_HOME:-$(/usr/libexec/java_home)}"
+# The one inside Android Studio has no jni.h.
+JDK="${JDK:-$(/usr/libexec/java_home)}"
 LIBRARY="$OUT/libsnack.dylib"
 
 cargo rustc --offline --locked -j "${JOBS:-6}" --lib --no-default-features --features mobile --target-dir target/mobile --crate-type staticlib
@@ -22,3 +23,12 @@ HOME="$OUT/home" "$JDK/bin/java" -Xcheck:jni --enable-native-access=ALL-UNNAMED 
 cat "$OUT/bridge.txt"
 # The checks only warn.
 if grep -qiE "WARNING|FATAL" "$OUT/bridge.txt"; then echo "The JVM found mistakes in the JNI layer"; exit 1; fi
+[ "${1:-}" != bridge ] || exit 0
+
+echo "== The app's logic"
+STUDIO="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+if [ -z "${JAVA_HOME:-}" ] && [ -d "$STUDIO" ]; then export JAVA_HOME="$STUDIO"; fi
+(cd android && ./gradlew --console=plain -q :core:testClasspath) > "$OUT/classpath.txt"
+CLASSES=$(sed -n 's/^CLASSPATH=//p' "$OUT/classpath.txt")
+HOME="$OUT/home" "$JDK/bin/java" -Xcheck:jni --enable-native-access=ALL-UNNAMED -cp "$CLASSES" \
+  org.snack.snack.LogicTestKt "$LIBRARY" "$OUT/logic"
