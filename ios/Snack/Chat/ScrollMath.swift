@@ -43,22 +43,29 @@ struct RowPositions {
 
 /// A row on screen and where it was, to find the same place again.
 struct ScrollAnchor: Equatable {
-    /// The visible rows, best first, with their distance from the screen's top.
+    /// The visible rows, best first, and how far their lower edges are from the
+    /// screen's top. The upper edge moves when a message gets or loses its
+    /// name, or an image above the text on screen appears.
     var rows: [(key: String, distance: CGFloat)] = []
 
     static func == (a: Self, b: Self) -> Bool { a.rows.elementsEqual(b.rows, by: ==) }
 
-    init(keys: [String], positions: RowPositions, offset: CGFloat, height: CGFloat) {
+    /// `loose` rows are used last. A day or the loading mark keeps its key but
+    /// not its place when older messages arrive below it.
+    init(keys: [String], positions: RowPositions, offset: CGFloat, height: CGFloat, loose: (Int) -> Bool = { _ in false }) {
         let lead = positions.lead(in: height)
+        var last: [(key: String, distance: CGFloat)] = []
         for row in positions.rows(from: offset - lead, to: offset - lead + height) where row < keys.count {
-            rows.append((keys[row], positions.tops[row] + lead - offset))
+            rows.append((keys[row], positions.tops[row + 1] + lead - offset))
+            if loose(row) { last.append(rows.removeLast()) }
         }
+        rows += last
     }
 
     /// The offset that puts the first surviving row back in its place.
     func offset(keys: [String: Int], positions: RowPositions, height: CGFloat) -> CGFloat? {
         for (key, distance) in rows {
-            if let row = keys[key], row < positions.count { return positions.clamp(positions.tops[row] + positions.lead(in: height) - distance, in: height) }
+            if let row = keys[key], row < positions.count { return positions.clamp(positions.tops[row + 1] + positions.lead(in: height) - distance, in: height) }
         }
         return nil
     }

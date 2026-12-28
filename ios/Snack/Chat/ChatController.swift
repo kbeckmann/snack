@@ -74,7 +74,8 @@ final class ChatController: UIViewController, ChatScreen, MessageActions {
         super.viewDidLayoutSubviews()
         composer.maximumHeight = max(80, view.bounds.height * 0.3)
         // A drag that closes the keyboard starts at the text field above it.
-        view.keyboardLayoutGuide.keyboardDismissPadding = composer.bounds.height
+        let padding = composer.bounds.height
+        if view.keyboardLayoutGuide.keyboardDismissPadding != padding { view.keyboardLayoutGuide.keyboardDismissPadding = padding }
     }
 
     /// Space for the camera beside the screen. Given from outside, because the

@@ -255,6 +255,26 @@ fn drafts_are_only_sent_back_when_the_engine_changed_them() {
 }
 
 #[test]
+fn archive_pages_without_news_are_followed_by_the_next_one() {
+    let mut state = state(vec![chat(1, "alice", "one", NOON)]);
+    let (commands, _channel) = crate::xmpp::new_command_channel("me@chat.invalid".into(), "x".into(), false);
+    state.xmpp_cmd_tx = Some(commands);
+    state.history = Some(crate::storage::history::History::open_in_memory());
+    state.rooms[0].mam_exhausted = false;
+    with_engine(state, |engine, events| {
+        let view = events(Kind::Conversation)[0].int("view").unwrap() as u64;
+        engine.act(Action::Scrolled { view, bottom: true, top: true });
+        assert!(engine.state.rooms[0].mam_in_flight);
+        for page in 0..EMPTY_PAGES + 3 {
+            engine.publish();
+            engine.state.rooms[0].mam_in_flight = false;
+            engine.publish();
+            assert_eq!(engine.state.rooms[0].mam_in_flight, page < EMPTY_PAGES, "page {page}");
+        }
+    });
+}
+
+#[test]
 fn a_covered_transcript_does_not_count_as_read() {
     with_engine(state(Vec::new()), |engine, _| {
         engine.act(Action::Covered { covered: true });

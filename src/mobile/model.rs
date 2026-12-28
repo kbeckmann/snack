@@ -4,6 +4,7 @@
 use crate::app::{ AppState, RoomConnection, Selection, Snack };
 use crate::labels;
 use crate::media::Preview;
+use crate::room::backlog::MAX_LOADED;
 use crate::room::message::{ mentions_cached, sender_label, Message };
 use crate::storage::history::DirectChat;
 
@@ -279,7 +280,8 @@ pub fn transcript(state: &Snack) -> Vec<String> {
         *count += 1;
         if *count == 1 { key } else { format!("{key}#{count}") }
     };
-    if backlog.more_history() { rows.push(object! { "k": "older", "t": "older" }.encode()); }
+    // At the limit nothing more is loaded; older messages are found by search.
+    if backlog.more_history() && messages.len() < MAX_LOADED { rows.push(object! { "k": "older", "t": "older" }.encode()); }
     let mut day = None;
     // The last message's sender and time, if the next one may join it.
     let mut group: Option<(&str, i64)> = None;

@@ -29,6 +29,7 @@ pub type Inputs = tokio::sync::mpsc::UnboundedReceiver<Input>;
 const PUBLISH_EVERY: Duration = Duration::from_millis(16);
 /// After this long in the background a connection is replaced, not checked.
 const AWAY_LIMIT: i64 = 20_000;
+const EMPTY_PAGES: usize = 10;
 
 type Tasks = Runtime<Executor, mpsc::UnboundedSender<Effect<Message>>, Effect<Message>>;
 
@@ -43,6 +44,12 @@ struct Engine {
     stopping: bool,
     /// The engine asked for the newest message to be shown.
     to_bottom: bool,
+    /// What the app said last about its position: the end, the start.
+    near: (bool, bool),
+    /// An archive page is on its way.
+    paging: bool,
+    /// Pages in a row that brought nothing new.
+    empty_pages: usize,
     shown: Shown,
 }
 
@@ -121,7 +128,7 @@ impl Engine {
         state.images = true;
         Self {
             host, tasks, state, window: iced_core::window::Id::unique(), foreground: true, covered: false, paused: false,
-            stopping: false, to_bottom: false, shown: Shown::default(),
+            stopping: false, to_bottom: false, near: (true, false), paging: false, empty_pages: 0, shown: Shown::default(),
         }
     }
 
@@ -227,6 +234,7 @@ impl Engine {
             Action::DiscardRejected { token } => if let Ok(token) = crate::uuid::Uuid::parse_str(&token) { self.update(Message::DiscardRejectedSend(token)); },
             // Until the app has gone to a search hit, its position is old.
             Action::Scrolled { view, bottom, top } => if self.is_current(view) && model::wanted_hit(&self.state).is_none() {
+                (self.near, self.empty_pages) = ((bottom, top), 0);
                 self.update(Message::TerminalScrolled { at_bottom: bottom, near_top: top });
             },
             Action::Found { token, bottom } => if let Ok(token) = crate::uuid::Uuid::parse_str(&token) {
@@ -300,7 +308,9 @@ impl Engine {
             self.shown.stamp = None;
             self.shown.draft_due = true;
             self.shown.hit = None;
+            (self.near, self.paging, self.empty_pages) = ((true, false), false, 0);
         }
+        self.keep_paging();
         let view = self.shown.view;
         self.show(Kind::Conversation, model::conversation(&self.state, view));
         self.show(Kind::Members, model::members(&self.state, view));
@@ -318,6 +328,19 @@ impl Engine {
             }
             _ => {}
         }
+    }
+
+    /// Asks for the next archive page if the last one held only messages that
+    /// are here already. The app sees no change then, so it would not ask.
+    fn keep_paging(&mut self) {
+        let paging = self.state.active_backlog().is_some_and(|backlog| backlog.mam_in_flight());
+        let ended = std::mem::replace(&mut self.paging, paging) && !paging;
+        if !ended || !self.near.1 || self.shown.stamp != Some(model::transcript_stamp(&self.state)) { return; }
+        // Failing requests look the same, and must not go on for ever.
+        if self.empty_pages >= EMPTY_PAGES || model::wanted_hit(&self.state).is_some() { return; }
+        self.empty_pages += 1;
+        self.update(Message::TerminalScrolled { at_bottom: self.near.0, near_top: true });
+        self.paging = self.state.active_backlog().is_some_and(|backlog| backlog.mam_in_flight());
     }
 
     fn show(&mut self, kind: Kind, value: Value) {

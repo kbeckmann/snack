@@ -208,7 +208,9 @@ final class TranscriptView: UIView, UICollectionViewDelegate {
     }
 
     private func currentAnchor() -> ScrollAnchor {
-        ScrollAnchor(keys: rows.map(\.key), positions: layout.positions, offset: list.contentOffset.y, height: list.bounds.height)
+        ScrollAnchor(keys: rows.map(\.key), positions: layout.positions, offset: list.contentOffset.y, height: list.bounds.height) {
+            self.rows[$0].kind != .message
+        }
     }
 
     private func restore(_ anchor: ScrollAnchor?) {

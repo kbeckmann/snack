@@ -166,7 +166,10 @@ struct JoinView: View {
         .presentationDetents([.medium, .large])
         .onAppear { focused = true }
         .onDisappear { model.send("dismiss_join") }
-        // Joined: the engine opens the room by itself.
+        // The engine opens the room by itself, also one that is joined already.
+        .onChange(of: model.conversation.jid) { _, new in
+            if asked, new?.lowercased() == trimmed.lowercased() { dismiss(); model.showChat() }
+        }
         .onChange(of: model.session.join.joining) { old, new in
             if asked, old, !new, model.session.join.error == nil { dismiss(); model.showChat() }
         }

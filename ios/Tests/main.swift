@@ -41,6 +41,9 @@ let anchor = ScrollAnchor(keys: ["a", "b", "c", "d"], positions: rows, offset: 1
 let grown = RowPositions(heights: [100, 7, 10, 20, 30, 40])
 check(anchor.offset(keys: ["x": 0, "y": 1, "a": 2, "b": 3, "c": 4, "d": 5], positions: grown, height: 30) == 122, "older rows above move nothing")
 check(anchor.offset(keys: ["c": 0], positions: RowPositions(heights: [30, 300]), height: 30) == 0, "a removed row hands over to the next")
+let top = ScrollAnchor(keys: ["older", "day", "m1", "m2"], positions: rows, offset: 0, height: 80) { $0 < 2 }
+check(top.offset(keys: ["older": 0, "day": 1, "m0": 2, "m1": 3, "m2": 4], positions: RowPositions(heights: [10, 20, 500, 30, 40]), height: 80) == 500,
+      "messages stay in place when older ones arrive below their day")
 check(anchor.offset(keys: [:], positions: grown, height: 30) == nil, "nothing left to hold on to")
 
 // MARK: Events

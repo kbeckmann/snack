@@ -33,12 +33,16 @@ enum Resolver {
         let query = Query()
         query.queue.async {
             query.done = done
-            let error = DNSServiceQueryRecord(&query.service, 0, 0, name, UInt16(kDNSServiceType_SRV), UInt16(kDNSServiceClass_IN),
+            // Without this flag, "no such record" is never reported.
+            let flags = DNSServiceFlags(kDNSServiceFlagsReturnIntermediates)
+            let error = DNSServiceQueryRecord(&query.service, flags, 0, name, UInt16(kDNSServiceType_SRV), UInt16(kDNSServiceClass_IN),
                 { _, flags, _, error, _, type, _, length, data, _, context in
                     guard let context else { return }
                     let found = Unmanaged<Query>.fromOpaque(context).takeUnretainedValue()
                     guard error == kDNSServiceErr_NoError else { return found.finish(error == kDNSServiceErr_NoSuchRecord ? [] : nil) }
-                    if flags & DNSServiceFlags(kDNSServiceFlagsAdd) != 0, type == UInt16(kDNSServiceType_SRV), let data,
+                    // An alias on the way to the records.
+                    guard type == UInt16(kDNSServiceType_SRV) else { return }
+                    if flags & DNSServiceFlags(kDNSServiceFlagsAdd) != 0, let data,
                        let record = Resolver.parse(Data(bytes: data, count: Int(length))) { found.records.append(record) }
                     if flags & DNSServiceFlags(kDNSServiceFlagsMoreComing) == 0 { found.finish(found.records) }
                 }, Unmanaged.passUnretained(query).toOpaque())
