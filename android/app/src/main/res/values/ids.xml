@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kept when the system makes the login anew. -->
+    <item name="login_address" type="id" />
+    <item name="login_remember" type="id" />
+    <!-- What TalkBack can do with a message. -->
+    <item name="action_copy" type="id" />
+    <item name="action_quote" type="id" />
+    <item name="action_whole" type="id" />
+    <item name="action_link_1" type="id" />
+    <item name="action_link_2" type="id" />
+    <item name="action_link_3" type="id" />
+    <item name="action_link_4" type="id" />
+    <item name="action_image_1" type="id" />
+    <item name="action_image_2" type="id" />
+    <item name="action_image_3" type="id" />
+    <item name="action_image_4" type="id" />
+</resources>

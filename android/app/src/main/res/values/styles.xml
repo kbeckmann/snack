@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The same colors as in Palette.kt, for what the system draws. -->
+    <color name="window">#2E3440</color>
+    <color name="panel">#303744</color>
+    <color name="surface">#3B4252</color>
+    <color name="text">#ECEFF4</color>
+    <color name="muted">#9AA4B6</color>
+    <color name="accent">#88C0D0</color>
+    <color name="ripple">#33D8DEE9</color>
+
+    <style name="Snack" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+        <item name="android:colorBackground">@color/window</item>
+        <item name="android:colorBackgroundFloating">@color/surface</item>
+        <item name="android:colorPrimary">@color/window</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:textColorHint">@color/muted</item>
+        <item name="android:colorControlHighlight">@color/ripple</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+        <item name="android:alertDialogTheme">@style/SnackDialog</item>
+    </style>
+
+    <style name="SnackDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackgroundFloating">@color/panel</item>
+        <item name="android:colorBackground">@color/panel</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:textColorHint">@color/muted</item>
+        <item name="android:buttonBarButtonStyle">@style/SnackDialogButton</item>
+    </style>
+
+    <style name="SnackDialogButton" parent="@android:style/Widget.Material.Button.Borderless.Colored">
+        <item name="android:textAllCaps">false</item>
+    </style>
+</resources>
