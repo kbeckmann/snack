@@ -17,6 +17,7 @@ final class MessageCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private let badge = UILabel()
     private let more = UIButton(type: .system)
     private var pictures: [FileImageView] = []
+    private var plays = false
     private(set) var row: Row?
     private weak var actions: MessageActions?
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -45,7 +46,10 @@ final class MessageCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     }
 
     /// Whether images may move: only on screen.
-    func play(_ plays: Bool) { for picture in pictures { picture.plays = plays } }
+    func play(_ plays: Bool) {
+        self.plays = plays
+        for picture in pictures { picture.plays = plays }
+    }
 
     func show(_ row: Row, _ layout: RowLayout, text: TextLayout?, _ metrics: Metrics, actions: MessageActions) {
         self.row = row
@@ -97,6 +101,7 @@ final class MessageCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             picture.clipsToBounds = true
             picture.layer.cornerRadius = 8
             picture.backgroundColor = Palette.surface
+            picture.plays = plays
             contentView.addSubview(picture)
             pictures.append(picture)
         }
@@ -136,11 +141,9 @@ final class MessageCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !(touch.view is UIControl) }
 
     @objc private func tapped() {
-        guard let row else { return }
         if let image = image(at: tap.location(in: contentView)) { actions?.openImage(image) }
         else if let link = link(at: tap.location(in: contentView)) { actions?.openLink(link) }
         else { window?.endEditing(true) }
-        _ = row
     }
 
     @objc private func showWhole() { if let row { actions?.openText(of: row) } }

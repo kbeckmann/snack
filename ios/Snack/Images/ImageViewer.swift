@@ -111,8 +111,9 @@ final class ImageViewer: UIViewController, UIScrollViewDelegate, UIGestureRecogn
     func scrollViewDidZoom(_ scrollView: UIScrollView) { center() }
 
     @objc private func tapped() {
-        UIView.animate(withDuration: 0.2) { self.bar.alpha = self.bar.alpha > 0.5 || UIAccessibility.isVoiceOverRunning ? 0 : 1 }
-        if UIAccessibility.isVoiceOverRunning { bar.alpha = 1 }
+        // VoiceOver needs the buttons.
+        let shows = bar.alpha < 0.5 || UIAccessibility.isVoiceOverRunning
+        UIView.animate(withDuration: 0.2) { self.bar.alpha = shows ? 1 : 0 }
     }
 
     @objc private func doubleTapped(_ tap: UITapGestureRecognizer) {

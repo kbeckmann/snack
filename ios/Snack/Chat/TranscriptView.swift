@@ -110,7 +110,10 @@ final class TranscriptView: UIView, UICollectionViewDelegate {
             heights[row.key] = nil
             texts.removeObject(forKey: row.key as NSString)
         }
-        if heights.count > new.count { heights = heights.filter { places[$0.key] != nil } }
+        for row in old where places[row.key] == nil {
+            heights[row.key] = nil
+            texts.removeObject(forKey: row.key as NSString)
+        }
         guard metrics != nil else { return }
 
         updating = true

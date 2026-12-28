@@ -33,9 +33,8 @@ struct LoginView: View {
         .onAppear(perform: fill)
         .onChange(of: model.session.phase) { fill() }
         .onChange(of: login.jid) { fill() }
-        // A wrong password has to be typed again.
-        .onChange(of: login.error) { _, error in
-            if error != nil { password = ""; focus = .password }
+        .onChange(of: login.retype) { _, retype in
+            if retype { password = ""; focus = .password }
         }
     }
 

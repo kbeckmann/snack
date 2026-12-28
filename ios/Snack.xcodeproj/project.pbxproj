@@ -11,6 +11,7 @@
 		5A0000000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A0000000000000000000003 /* snack.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = snack.h; path = ../include/snack.h; sourceTree = "<group>"; };
 		5A0000000000000000000004 /* build-rust.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "build-rust.sh"; sourceTree = "<group>"; };
+		5A0000000000000000000005 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -33,6 +34,7 @@
 			children = (
 				5A0000000000000000000010 /* Snack */,
 				5A0000000000000000000002 /* Info.plist */,
+				5A0000000000000000000005 /* Signing.xcconfig */,
 				5A0000000000000000000003 /* snack.h */,
 				5A0000000000000000000004 /* build-rust.sh */,
 				5A0000000000000000000031 /* Products */,
@@ -187,6 +189,7 @@
 		};
 		5A0000000000000000000082 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5A0000000000000000000005 /* Signing.xcconfig */;
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -200,7 +203,6 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Snack;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Snack saves an image when you ask it to.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
@@ -214,7 +216,6 @@
 					"-lsnack",
 					"-liconv",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.example.snack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SNACK_LIBRARY_DIR = "$(SRCROOT)/../target/mobile/aarch64-apple-ios/release";
 				"SNACK_LIBRARY_DIR[sdk=iphonesimulator*]" = "$(SRCROOT)/../target/mobile/aarch64-apple-ios-sim/release";
@@ -230,6 +231,7 @@
 		};
 		5A0000000000000000000083 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5A0000000000000000000005 /* Signing.xcconfig */;
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -243,7 +245,6 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Snack;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Snack saves an image when you ask it to.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
@@ -257,7 +258,6 @@
 					"-lsnack",
 					"-liconv",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.example.snack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SNACK_LIBRARY_DIR = "$(SRCROOT)/../target/mobile/aarch64-apple-ios/release";
 				"SNACK_LIBRARY_DIR[sdk=iphonesimulator*]" = "$(SRCROOT)/../target/mobile/aarch64-apple-ios-sim/release";

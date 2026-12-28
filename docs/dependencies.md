@@ -25,6 +25,7 @@ Snack changes carry `+patched` versions (e.g. `iced_wgpu 0.14.0+patched`); see v
 
 ## Recent changes
 
+- **iOS app.** No new packages. The `mobile` feature leaves out iced's widgets, renderer, wgpu and winit, and keeps `iced_core`, `iced_futures` and `iced_runtime` for tasks and subscriptions: 86 packages. JSON for the C interface is our own code (`src/mobile/json.rs`). The app uses only Apple's frameworks.
 - **Terminal interface.** `snack --tui` adds no packages. Raw mode, keys, signals and colors are our own code (`src/tui/term.rs`), on libc and Microsoft's windows crate, which were already built. Key decoding follows crossterm. unicode-width was already built too.
 - **One GPU backend per platform.** iced's `wgpu` feature built Metal, Vulkan, DX12, OpenGL and WebGPU everywhere. With `wgpu-bare`, Snack builds Metal on macOS, DX12 on Windows and Vulkan with an OpenGL fallback on Linux. Windows dropped the Vulkan and OpenGL stacks.
 - **SQLite without rusqlite.** The SQLite amalgamation is vendored and compiled by `build.rs` with rusqlite's bundled options; `src/sqlite.rs` (about 500 lines) covers what the history database uses, with rusqlite's behavior. Gone: rusqlite, libsqlite3-sys, fallible-iterator, fallible-streaming-iterator, vcpkg, and pkg-config outside Linux. Checked against a real history database.

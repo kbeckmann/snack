@@ -6,6 +6,8 @@ final class ComposerTextView: UITextView {
     var onComplete: (_ backward: Bool) -> Void = { _ in }
 
     override var keyCommands: [UIKeyCommand]? {
+        // While a character is being composed, Return and Tab belong to that.
+        guard markedTextRange == nil else { return super.keyCommands }
         let commands = [
             UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(sendKey)),
             UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(completeKey)),
@@ -32,6 +34,8 @@ final class ComposerView: UIView, UITextViewDelegate {
     private let complete = UIButton(configuration: .plain())
     private let box = UIView()
     private var textHeight: NSLayoutConstraint!
+    private var leading: NSLayoutConstraint!
+    private var trailing: NSLayoutConstraint!
     private var view = 0
     private var seq = 0
     /// Set from sending until the engine has said what is left of the draft.
@@ -77,13 +81,13 @@ final class ComposerView: UIView, UITextViewDelegate {
         for view in [box, button] { view.translatesAutoresizingMaskIntoConstraints = false; addSubview(view) }
         for view in [text, placeholder, complete] { view.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(view) }
         textHeight = text.heightAnchor.constraint(equalToConstant: 40)
-        let area = safeAreaLayoutGuide
+        leading = box.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
+        trailing = button.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10)
         NSLayoutConstraint.activate([
             box.topAnchor.constraint(equalTo: topAnchor, constant: 6),
             box.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
-            box.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: 12),
+            leading, trailing,
             button.leadingAnchor.constraint(equalTo: box.trailingAnchor, constant: 8),
-            button.trailingAnchor.constraint(equalTo: area.trailingAnchor, constant: -10),
             button.bottomAnchor.constraint(equalTo: box.bottomAnchor),
             button.widthAnchor.constraint(equalToConstant: 40),
             button.heightAnchor.constraint(equalToConstant: 40),
@@ -104,6 +108,11 @@ final class ComposerView: UIView, UITextViewDelegate {
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// Space for the camera beside the screen.
+    var sides = UIEdgeInsets.zero {
+        didSet { (leading.constant, trailing.constant) = (12 + sides.left, -10 - sides.right) }
+    }
 
     /// How tall the text may get before it scrolls.
     var maximumHeight: CGFloat = 160 { didSet { if maximumHeight != oldValue { resize() } } }

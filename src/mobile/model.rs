@@ -71,6 +71,8 @@ fn login(state: &Snack) -> Value {
         "unlocking": state.saved_login_unlock.is_some(),
         "saved": saved.is_some(),
         "error": state.connect_error.as_ref(),
+        // The engine forgets a password that the server refused.
+        "retype": state.connect_error.is_some() && state.password_input.is_empty(),
         "messages": messages.into_iter().map(Value::from).collect::<Vec<_>>(),
         "buttons": buttons,
     }

@@ -28,6 +28,8 @@ struct Session: Decodable, Equatable {
         var unlocking = false
         var saved = false
         var error: String?
+        /// The server refused the password.
+        var retype = false
         var messages: [String] = []
         var buttons: [EngineButton] = []
     }

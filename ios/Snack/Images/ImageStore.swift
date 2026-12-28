@@ -69,15 +69,18 @@ final class FileImageView: UIImageView {
     private final class Player { var stopped = false }
 
     private(set) var path: String?
+    private var pixels = 0
     private var player: Player?
     private var moves = false
     /// Off while the view is not on screen.
     var plays = false { didSet { if plays != oldValue { updatePlayback() } } }
 
     func show(_ path: String, pixels: Int, failed: @escaping () -> Void) {
-        guard path != self.path else { return }
-        clear()
-        self.path = path
+        if path == self.path {
+            // Only a larger size is worth loading again, over the old one.
+            guard pixels > self.pixels else { return }
+        } else { clear() }
+        (self.path, self.pixels) = (path, pixels)
         ImageStore.shared.load(path, pixels: pixels) { [weak self] image in
             guard let self, self.path == path else { return }
             guard let image else { return failed() }
@@ -95,7 +98,7 @@ final class FileImageView: UIImageView {
 
     func clear() {
         stop()
-        (path, moves, image) = (nil, false, nil)
+        (path, pixels, moves, image) = (nil, 0, false, nil)
     }
 
     private func stop() {

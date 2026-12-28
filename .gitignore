@@ -34,4 +34,5 @@ target
 /.tmp
 # Build products and personal settings of the iOS app.
 /ios/build
+/ios/Local.xcconfig
 xcuserdata

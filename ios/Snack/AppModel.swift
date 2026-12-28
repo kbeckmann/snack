@@ -32,8 +32,9 @@ import UserNotifications
     /// Counts engines, so that events of an earlier one are dropped.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var askedToNotify = false
-    /// A conversation to open once connected: its alert started the app.
-    @ObservationIgnored private var wanted: String?
+    /// A conversation to open as soon as it is there: its alert started the
+    /// app, and rooms have to be joined first.
+    @ObservationIgnored private var wanted: (jid: String, until: Date)?
 
     func start() {
         guard engine == nil else { return }
@@ -69,9 +70,16 @@ import UserNotifications
     }
 
     func open(notification jid: String) {
-        guard session.phase == .connected else { wanted = jid; return }
-        send("select", ["jid": .text(jid)])
-        showChat()
+        wanted = (jid, Date(timeIntervalSinceNow: 30))
+        openWanted()
+    }
+
+    private func openWanted() {
+        guard let wanted, session.phase == .connected else { return }
+        guard wanted.until > Date() else { self.wanted = nil; return }
+        guard let row = sidebar.groups.lazy.flatMap(\.rows).first(where: { $0.jid == wanted.jid }), row.kind != .pending else { return }
+        self.wanted = nil
+        open(row)
     }
 
     func message(_ member: Members.Member) {
@@ -87,7 +95,9 @@ import UserNotifications
             let old = session.phase
             session = new
             if old != new.phase { phaseChanged() }
-        case .sidebar(let new): sidebar = new
+        case .sidebar(let new):
+            sidebar = new
+            openWanted()
         case .conversation(let new):
             conversation = new
             chat?.conversationChanged()
@@ -110,7 +120,7 @@ import UserNotifications
     private func phaseChanged() {
         sessionChanged()
         guard session.phase == .connected else { return }
-        if let jid = wanted { wanted = nil; open(notification: jid) }
+        openWanted()
         guard !askedToNotify else { return }
         askedToNotify = true
         Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }

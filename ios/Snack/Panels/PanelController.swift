@@ -62,18 +62,31 @@ final class PanelController: UIViewController, UIGestureRecognizerDelegate {
         }
         guard isRoom != layout.hasRight else { return }
         layout.hasRight = isRoom
+        updateSides()
         if viewIfLoaded?.window != nil { show(place, haptic: false) }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard view.bounds.size != layout.size else { return }
-        layout.size = view.bounds.size
+        updateSides()
+        guard view.bounds.size != layout.size, view.bounds.width > 0 else { return }
         // With nothing open yet, a narrow screen starts with the list.
-        if view.window == nil, model.conversation.kind == .none { place = .left }
+        if layout.size == .zero, model.conversation.kind == .none { place = .left }
+        layout.size = view.bounds.size
+        updateSides()
         place = layout.valid(place)
         move(to: layout.offset(at: place))
         settled()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        updateSides()
+    }
+
+    private func updateSides() {
+        let insets = view.safeAreaInsets
+        center.sides = UIEdgeInsets(top: 0, left: layout.leftPinned ? 0 : insets.left, bottom: 0, right: layout.rightPinned ? 0 : insets.right)
     }
 
     private func move(to offset: CGFloat) {

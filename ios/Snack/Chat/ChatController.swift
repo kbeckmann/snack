@@ -8,7 +8,8 @@ final class ChatController: UIViewController, ChatScreen, MessageActions {
     private let composer = ComposerView()
     private let empty: UIHostingController<EmptyChatView>
     private let header: UIHostingController<ChatHeader>
-    private var view_ = -1
+    private var shownView = -1
+    private var sideEdges: [NSLayoutConstraint] = []
 
     init(model: AppModel) {
         self.model = model
@@ -39,20 +40,18 @@ final class ChatController: UIViewController, ChatScreen, MessageActions {
         header.view.setContentHuggingPriority(.required, for: .vertical)
         header.view.setContentCompressionResistancePriority(.required, for: .vertical)
         let (area, keyboard) = (view.safeAreaLayoutGuide, view.keyboardLayoutGuide)
-        NSLayoutConstraint.activate([
+        for part in [header.view!, transcript, empty.view!] {
+            sideEdges.append(part.leadingAnchor.constraint(equalTo: view.leadingAnchor))
+            sideEdges.append(view.trailingAnchor.constraint(equalTo: part.trailingAnchor))
+        }
+        NSLayoutConstraint.activate(sideEdges + [
             header.view.topAnchor.constraint(equalTo: area.topAnchor),
-            header.view.leadingAnchor.constraint(equalTo: area.leadingAnchor),
-            header.view.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             transcript.topAnchor.constraint(equalTo: header.view.bottomAnchor),
-            transcript.leadingAnchor.constraint(equalTo: area.leadingAnchor),
-            transcript.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             transcript.bottomAnchor.constraint(equalTo: composer.topAnchor),
             composer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             composer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             composer.bottomAnchor.constraint(equalTo: keyboard.topAnchor),
             empty.view.topAnchor.constraint(equalTo: header.view.bottomAnchor),
-            empty.view.leadingAnchor.constraint(equalTo: area.leadingAnchor),
-            empty.view.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             empty.view.bottomAnchor.constraint(equalTo: area.bottomAnchor),
         ])
 
@@ -78,6 +77,18 @@ final class ChatController: UIViewController, ChatScreen, MessageActions {
         view.keyboardLayoutGuide.keyboardDismissPadding = composer.bounds.height
     }
 
+    /// Space for the camera beside the screen. Given from outside, because the
+    /// view's own safe area changes while a panel slides, and with it would
+    /// the width of every message.
+    var sides = UIEdgeInsets.zero {
+        didSet {
+            guard sides != oldValue else { return }
+            loadViewIfNeeded()
+            for (index, edge) in sideEdges.enumerated() { edge.constant = index % 2 == 0 ? sides.left : sides.right }
+            composer.sides = sides
+        }
+    }
+
     @objc private func timesChanged() { transcript.timesChanged() }
 
     // MARK: From the engine
@@ -93,8 +104,8 @@ final class ChatController: UIViewController, ChatScreen, MessageActions {
     }
 
     func transcriptChanged() {
-        if model.transcript.view != view_ {
-            view_ = model.transcript.view
+        if model.transcript.view != shownView {
+            shownView = model.transcript.view
             transcript.reset()
         }
         transcript.show(model.transcript.rows)
@@ -107,8 +118,8 @@ final class ChatController: UIViewController, ChatScreen, MessageActions {
         guard target.view == model.transcript.view else { return }
         guard let row = target.row, let token = target.token else { return transcript.scrollToEnd(animated: true) }
         view.layoutIfNeeded()
-        guard let bottom = transcript.scroll(to: row) else { return }
-        model.send("found", ["token": .text(token), "bottom": .bool(bottom)])
+        // Answered in any case: the engine ignores scrolling until then.
+        model.send("found", ["token": .text(token), "bottom": .bool(transcript.scroll(to: row) ?? false)])
     }
 
     // MARK: From messages
