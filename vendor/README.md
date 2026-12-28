@@ -98,6 +98,7 @@ iced_wgpu:
   performance counters can tell the wait for vsync apart from rendering work.
 - `src/window/compositor.rs`: three drawables instead of two (`desired_maximum_frame_latency: 2`), so a frame
   presented as the window gets covered cannot stall the next one for 1 s.
+- `src/image/cache.rs`: upload buffers are freed after each image instead of kept for good. A few photos left 200 MB.
 
 Small crates, to build without warnings:
 

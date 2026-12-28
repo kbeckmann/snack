@@ -445,7 +445,6 @@ mod worker {
                 backend,
                 texture_layout,
                 shell: shell.clone(),
-                belt: wgpu::util::StagingBelt::new(4 * 1024 * 1024),
                 jobs: jobs_receiver,
                 output: work_sender,
                 quit: quit_receiver,
@@ -495,7 +494,6 @@ mod worker {
         backend: wgpu::Backend,
         texture_layout: wgpu::BindGroupLayout,
         shell: Shell,
-        belt: wgpu::util::StagingBelt,
         jobs: mpsc::Receiver<Job>,
         output: mpsc::SyncSender<Work>,
         quit: mpsc::Receiver<()>,
@@ -590,6 +588,10 @@ mod worker {
                 },
             );
 
+            // A belt never frees its buffers, and those of a large image take
+            // as much memory as the image. So each upload has its own.
+            let mut belt = wgpu::util::StagingBelt::new(256 * 1024);
+
             let mut atlas = Atlas::with_size(
                 &self.device,
                 self.backend,
@@ -600,20 +602,22 @@ mod worker {
             let Some(entry) = atlas.upload(
                 &self.device,
                 &mut encoder,
-                &mut self.belt,
+                &mut belt,
                 width,
                 height,
                 &rgba,
             ) else {
                 return;
             };
+            drop(rgba);
 
             let output = self.output.clone();
             let shell = self.shell.clone();
 
-            self.belt.finish();
+            belt.finish();
             let submission = self.queue.submit([encoder.finish()]);
-            self.belt.recall();
+            // The GPU keeps the buffers until it is done with them.
+            drop(belt);
 
             let bind_group = atlas.bind_group().clone();
 
