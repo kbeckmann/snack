@@ -4,6 +4,9 @@ import UIKit
 final class TranscriptLayout: UICollectionViewLayout {
     var positions = RowPositions() { didSet { invalidateLayout() } }
 
+    /// Rows keep clear of the camera; their highlights do not.
+    var sides = UIEdgeInsets.zero { didSet { if sides != oldValue { invalidateLayout() } } }
+
     private var space: CGSize { collectionView?.bounds.size ?? .zero }
 
     override var collectionViewContentSize: CGSize { CGSize(width: space.width, height: max(positions.total, space.height)) }
@@ -11,7 +14,7 @@ final class TranscriptLayout: UICollectionViewLayout {
     override func layoutAttributesForItem(at path: IndexPath) -> UICollectionViewLayoutAttributes? {
         guard path.item < positions.count else { return nil }
         let attributes = UICollectionViewLayoutAttributes(forCellWith: path)
-        attributes.frame = CGRect(x: 0, y: positions.tops[path.item] + positions.lead(in: space.height), width: space.width, height: positions.height(path.item))
+        attributes.frame = CGRect(x: sides.left, y: positions.tops[path.item] + positions.lead(in: space.height), width: max(0, space.width - sides.left - sides.right), height: positions.height(path.item))
         return attributes
     }
 
@@ -31,6 +34,16 @@ final class TranscriptView: UIView, UICollectionViewDelegate {
     var onScroll: (_ bottom: Bool, _ top: Bool) -> Void = { _, _ in }
     var menu: (Row, _ link: String?, _ image: Row.Image?) -> UIMenu? = { _, _, _ in nil }
     weak var actions: MessageActions?
+
+    /// Space for the camera beside the messages.
+    var sides = UIEdgeInsets.zero {
+        didSet {
+            guard sides != oldValue else { return }
+            layout.sides = sides
+            list.verticalScrollIndicatorInsets = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: sides.right)
+            setNeedsLayout()
+        }
+    }
 
     let list: UICollectionView
     private let layout = TranscriptLayout()
@@ -73,6 +86,7 @@ final class TranscriptView: UIView, UICollectionViewDelegate {
         }
 
         jump.configuration?.image = UIImage(systemName: "chevron.down")
+        jump.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 17, weight: .medium)
         jump.configuration?.cornerStyle = .capsule
         jump.configuration?.baseBackgroundColor = Palette.raised
         jump.configuration?.baseForegroundColor = Palette.text
@@ -117,7 +131,7 @@ final class TranscriptView: UIView, UICollectionViewDelegate {
         guard metrics != nil else { return }
 
         updating = true
-        layout.positions = RowPositions(heights: new.map(rowHeight))
+        layout.positions = RowPositions(heights: new.map(rowHeight), foot: 8)
         var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
         snapshot.appendSections([0])
         // The engine's keys are unique; two alike would end the app.
@@ -160,14 +174,14 @@ final class TranscriptView: UIView, UICollectionViewDelegate {
     /// Forgets all heights, after the width or the text size changed.
     private func measure() {
         guard bounds.width > 0 else { return }
-        let new = Metrics(width: bounds.width, traits: traitCollection)
+        let new = Metrics(width: bounds.width - sides.left - sides.right, sides: sides, traits: traitCollection)
         guard new != metrics else { return }
         let anchor = follows || metrics == nil ? nil : currentAnchor()
         metrics = new
         heights = [:]
         texts.removeAllObjects()
         updating = true
-        layout.positions = RowPositions(heights: rows.map(rowHeight))
+        layout.positions = RowPositions(heights: rows.map(rowHeight), foot: 8)
         var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
         snapshot.appendSections([0])
         snapshot.appendItems(places.sorted { $0.value < $1.value }.map(\.key))
@@ -203,7 +217,7 @@ final class TranscriptView: UIView, UICollectionViewDelegate {
         }
         updating = false
         measure()
-        jump.frame = CGRect(x: bounds.width - 58, y: bounds.height - 58, width: 44, height: 44)
+        jump.frame = CGRect(x: bounds.width - sides.right - 58, y: bounds.height - 58, width: 44, height: 44)
         report()
     }
 
@@ -243,7 +257,7 @@ final class TranscriptView: UIView, UICollectionViewDelegate {
         list.setContentOffset(CGPoint(x: 0, y: layout.positions.clamp(middle - height / 2, in: height)), animated: false)
         updating = false
         follows = atEnd
-        jump.isHidden = atEnd
+        showJump()
         reported = (atEnd, atStart)
         UIAccessibility.post(notification: .layoutChanged, argument: list.cellForItem(at: IndexPath(item: row, section: 0)))
         return atEnd
@@ -253,9 +267,12 @@ final class TranscriptView: UIView, UICollectionViewDelegate {
     /// Early enough to load more before the end is reached.
     private var atStart: Bool { list.contentOffset.y < list.bounds.height * 1.5 }
 
+    /// With a keyboard and large text there may be no room for the button.
+    private func showJump() { jump.isHidden = atEnd || bounds.height < 72 }
+
     private func report() {
         guard metrics != nil, !rows.isEmpty else { jump.isHidden = true; return }
-        jump.isHidden = atEnd
+        showJump()
         let now = (bottom: atEnd, top: atStart)
         // While older messages are missing the start stays interesting: each
         // batch that did not fill the screen asks for the next.

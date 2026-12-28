@@ -11,6 +11,7 @@ import UIKit
 }
 
 final class MessageCell: UICollectionViewCell, UIGestureRecognizerDelegate {
+    private let highlight = UIView()
     private let avatar = UILabel()
     private let header = UILabel()
     private let body = TextLayoutView()
@@ -30,7 +31,7 @@ final class MessageCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         more.contentHorizontalAlignment = .leading
         more.setTitle("Show the whole message", for: .normal)
         more.addTarget(self, action: #selector(showWhole), for: .touchUpInside)
-        for view in [avatar, header, body, badge, more] { contentView.addSubview(view) }
+        for view in [highlight, avatar, header, body, badge, more] { contentView.addSubview(view) }
         tap.delegate = self
         contentView.addGestureRecognizer(tap)
         isAccessibilityElement = true
@@ -54,7 +55,8 @@ final class MessageCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     func show(_ row: Row, _ layout: RowLayout, text: TextLayout?, _ metrics: Metrics, actions: MessageActions) {
         self.row = row
         self.actions = actions
-        contentView.backgroundColor = switch row.hit {
+        highlight.frame = CGRect(x: -metrics.sides.left, y: layout.highlight, width: metrics.sides.left + metrics.width + metrics.sides.right, height: layout.height - layout.highlight)
+        highlight.backgroundColor = switch row.hit {
         case 2: Palette.currentMatch
         case 1: Palette.match
         default: row.mention ? Palette.mention : .clear

@@ -67,12 +67,17 @@ final class ComposerView: UIView, UITextViewDelegate {
         placeholder.isAccessibilityElement = false
 
         button.configuration?.image = UIImage(systemName: "arrow.up")
+        // The buttons keep their size, so their symbols do too.
+        let symbol = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+        button.configuration?.preferredSymbolConfigurationForImage = symbol
         button.configuration?.cornerStyle = .capsule
         button.configuration?.baseBackgroundColor = Palette.strong
         button.configuration?.baseForegroundColor = .white
         button.accessibilityLabel = "Send"
         button.addAction(UIAction { [weak self] _ in self?.submit() }, for: .primaryActionTriggered)
         complete.configuration?.image = UIImage(systemName: "at")
+        complete.configuration?.preferredSymbolConfigurationForImage = symbol
+        complete.configuration?.contentInsets = .zero
         complete.configuration?.baseForegroundColor = Palette.muted
         complete.accessibilityLabel = "Complete a name"
         complete.accessibilityHint = "Completes the name before the cursor. Again for the next one."
@@ -104,6 +109,7 @@ final class ComposerView: UIView, UITextViewDelegate {
             placeholder.topAnchor.constraint(equalTo: text.topAnchor, constant: 10),
             textHeight,
         ])
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: ComposerView, _) in view.resize() }
         refresh()
     }
 
@@ -194,14 +200,18 @@ final class ComposerView: UIView, UITextViewDelegate {
 
     private func resize() {
         guard text.bounds.width > 0 else { return }
-        let wanted = ceil(text.sizeThatFits(CGSize(width: text.bounds.width, height: .greatestFiniteMagnitude)).height)
-        let height = min(max(40, wanted), max(40, maximumHeight))
+        // An empty field may still measure with the font of another text size.
+        let line = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection).lineHeight + 20
+        let wanted = ceil(max(line, text.sizeThatFits(CGSize(width: text.bounds.width, height: .greatestFiniteMagnitude)).height))
+        let height = min(max(40, wanted), max(40, line, maximumHeight))
         text.isScrollEnabled = wanted > height
         if textHeight.constant != height { textHeight.constant = height }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // The text is inside the box and has no width before this.
+        box.layoutIfNeeded()
         resize()
     }
 }

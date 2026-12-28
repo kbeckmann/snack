@@ -17,6 +17,11 @@ import UserNotifications
     private(set) var conversation = Conversation()
     private(set) var members = Members()
     private(set) var find = Find()
+    /// Panels that are always open beside the chat, and need no button.
+    var showsList = false
+    var showsPeople = false
+    /// Space for the camera beside the chat. Colors and lines go below it.
+    var chatSides = UIEdgeInsets.zero
     /// Why the engine is not running, if it should be.
     private(set) var stopped: String?
 

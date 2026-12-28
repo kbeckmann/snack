@@ -38,7 +38,12 @@ struct SidebarView: View {
     @ViewBuilder private func section(_ group: Sidebar.Group) -> some View {
         if group.kind == .earlier {
             Button { withAnimation(.snappy) { showsEarlier.toggle() } } label: {
-                HStack { title(group.title); Image(systemName: "chevron.right").font(.caption2).rotationEffect(.degrees(showsEarlier ? 90 : 0)) }
+                HStack(spacing: 0) {
+                    title(group.title)
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(showsEarlier ? 90 : 0))
+                        // As the title.
+                        .padding(.top, 14).padding(.bottom, 4)
+                }
                     .foregroundStyle(Color.muted).contentShape(Rectangle())
             }
             .buttonStyle(.plain)

@@ -40,11 +40,12 @@ final class ChatController: UIViewController, ChatScreen, MessageActions {
         header.view.setContentHuggingPriority(.required, for: .vertical)
         header.view.setContentCompressionResistancePriority(.required, for: .vertical)
         let (area, keyboard) = (view.safeAreaLayoutGuide, view.keyboardLayoutGuide)
-        for part in [header.view!, transcript, empty.view!] {
-            sideEdges.append(part.leadingAnchor.constraint(equalTo: view.leadingAnchor))
-            sideEdges.append(view.trailingAnchor.constraint(equalTo: part.trailingAnchor))
-        }
+        sideEdges = [empty.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), view.trailingAnchor.constraint(equalTo: empty.view.trailingAnchor)]
         NSLayoutConstraint.activate(sideEdges + [
+            header.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            header.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            transcript.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            transcript.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             header.view.topAnchor.constraint(equalTo: area.topAnchor),
             transcript.topAnchor.constraint(equalTo: header.view.bottomAnchor),
             transcript.bottomAnchor.constraint(equalTo: composer.topAnchor),
@@ -85,7 +86,9 @@ final class ChatController: UIViewController, ChatScreen, MessageActions {
         didSet {
             guard sides != oldValue else { return }
             loadViewIfNeeded()
-            for (index, edge) in sideEdges.enumerated() { edge.constant = index % 2 == 0 ? sides.left : sides.right }
+            (sideEdges[0].constant, sideEdges[1].constant) = (sides.left, sides.right)
+            model.chatSides = sides
+            transcript.sides = sides
             composer.sides = sides
         }
     }

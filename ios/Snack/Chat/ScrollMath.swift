@@ -5,10 +5,13 @@ import CoreGraphics
 struct RowPositions {
     private(set) var tops: [CGFloat] = [0]
     var count: Int { tops.count - 1 }
-    /// The height of all rows.
-    var total: CGFloat { tops[tops.count - 1] }
+    /// Space below the last row.
+    let foot: CGFloat
+    /// The height of all rows and the space below.
+    var total: CGFloat { tops[tops.count - 1] + foot }
 
-    init(heights: [CGFloat] = []) {
+    init(heights: [CGFloat] = [], foot: CGFloat = 0) {
+        self.foot = foot
         tops.reserveCapacity(heights.count + 1)
         for height in heights { tops.append(tops[tops.count - 1] + height) }
     }

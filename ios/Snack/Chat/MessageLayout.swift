@@ -3,6 +3,8 @@ import UIKit
 /// Fonts and distances for one width and text size.
 @MainActor struct Metrics: Equatable {
     let width: CGFloat
+    /// How much farther a highlight goes on each side.
+    let sides: UIEdgeInsets
     let category: UIContentSizeCategory
     let body: UIFont
     let name: UIFont
@@ -10,8 +12,9 @@ import UIKit
     let avatar: CGFloat
     let margin: CGFloat = 14
 
-    init(width: CGFloat, traits: UITraitCollection) {
+    init(width: CGFloat, sides: UIEdgeInsets, traits: UITraitCollection) {
         self.width = width
+        self.sides = sides
         category = traits.preferredContentSizeCategory
         body = .preferredFont(forTextStyle: .body, compatibleWith: traits)
         name = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 16, weight: .semibold), compatibleWith: traits)
@@ -19,7 +22,7 @@ import UIKit
         avatar = category.isAccessibilityCategory ? 52 : 40
     }
 
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.width == b.width && a.category == b.category }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.width == b.width && a.sides == b.sides && a.category == b.category }
 
     /// Where the text starts, beside the avatar.
     var textX: CGFloat { margin + avatar + 12 }
@@ -50,6 +53,8 @@ import UIKit
     var more: CGRect?
     var images: [CGRect] = []
     var badge: CGRect?
+    /// Where a highlight starts, as far above the name as it ends below the text.
+    var highlight: CGFloat = 0
 
     init(_ row: Row, _ metrics: Metrics, text: TextLayout?) {
         guard row.kind == .message else {
@@ -60,6 +65,7 @@ import UIKit
         var y: CGFloat = 2
         if row.head {
             y = 12
+            highlight = 6
             avatar = CGRect(x: metrics.margin, y: y + 2, width: metrics.avatar, height: metrics.avatar)
             name = CGRect(x: x, y: y, width: metrics.textWidth, height: ceil(metrics.name.lineHeight))
             y = name.maxY + 1
@@ -79,6 +85,7 @@ import UIKit
             images.append(CGRect(origin: CGPoint(x: x, y: y + 6), size: size))
             y += 6 + size.height
         }
+        if !row.images.isEmpty { y += 4 }
         if row.badge != nil {
             let line = CGRect(x: x, y: y + 2, width: metrics.textWidth, height: ceil(metrics.small.lineHeight))
             badge = line
@@ -86,6 +93,7 @@ import UIKit
         }
         height = ceil(y + 2)
         if row.head { height = max(height, avatar.maxY + 2) }
+        if row.head, row.mention { height += 4 }
     }
 
     /// The size of an image in the transcript: whole, not enlarged, and never

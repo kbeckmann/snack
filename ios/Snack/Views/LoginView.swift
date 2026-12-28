@@ -18,7 +18,7 @@ struct LoginView: View {
             VStack(spacing: 18) {
                 VStack(spacing: 6) {
                     Text("Snack").font(.largeTitle.weight(.bold)).foregroundStyle(Color.text)
-                    Text("Log in to your XMPP account").font(.callout).foregroundStyle(Color.muted)
+                    Text("Log in to your XMPP account").font(.callout).foregroundStyle(Color.muted).multilineTextAlignment(.center)
                 }
                 .padding(.top, 48).padding(.bottom, 10)
                 if let stopped = model.stopped { failure(stopped) } else { form }

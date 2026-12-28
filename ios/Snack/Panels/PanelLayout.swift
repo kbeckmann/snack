@@ -9,11 +9,14 @@ struct PanelLayout: Equatable {
     var size = CGSize.zero
     /// Only rooms have a list of people.
     var hasRight = false
+    /// Space for the camera beside the screen. Panels are wider by it.
+    var leftInset: CGFloat = 0
+    var rightInset: CGFloat = 0
 
     var leftPinned: Bool { size.width >= 700 }
     var rightPinned: Bool { hasRight && size.width >= 1000 }
-    var leftWidth: CGFloat { leftPinned ? 300 : min(340, max(0, size.width - 56)) }
-    var rightWidth: CGFloat { rightPinned ? 260 : min(320, max(0, size.width - 72)) }
+    var leftWidth: CGFloat { leftInset + (leftPinned ? 300 : min(340, max(0, size.width - leftInset - 56))) }
+    var rightWidth: CGFloat { rightInset + (rightPinned ? 260 : min(320, max(0, size.width - rightInset - 72))) }
 
     /// How far the chat has moved when a panel is fully open.
     func offset(at place: Place) -> CGFloat {

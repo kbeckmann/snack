@@ -21,10 +21,14 @@ struct MembersView: View {
                     .padding(.horizontal, 8).padding(.top, 18).padding(.bottom, 4)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(model.members.members) { member in
-                    Button { model.message(member) } label: { MemberRow(member: member) }
-                        .buttonStyle(.plain)
-                        .disabled(member.jid == nil)
-                        .accessibilityHint(member.jid == nil ? "" : "Opens a direct chat")
+                    // Not a disabled button, whose gray looks like someone who left.
+                    if member.jid == nil {
+                        MemberRow(member: member)
+                    } else {
+                        Button { model.message(member) } label: { MemberRow(member: member) }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens a direct chat")
+                    }
                 }
             }
             .padding(.horizontal, 8).padding(.bottom, 16)

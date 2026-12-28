@@ -29,6 +29,8 @@ check(tablet.frames(offset: 0).center == CGRect(x: 300, y: 0, width: 520, height
 let wide = PanelLayout(size: CGSize(width: 1194, height: 834), hasRight: true)
 let beside = wide.frames(offset: 0)
 check(wide.valid(.right) == .center && beside.left.maxX == beside.center.minX && beside.center.maxX == beside.right.minX && beside.right.maxX == 1194, "a wide screen shows all three")
+let turned = PanelLayout(size: CGSize(width: 932, height: 430), hasRight: true, leftInset: 62, rightInset: 62)
+check(turned.leftWidth == 362 && turned.rightWidth == 382 && turned.frames(offset: 0).center.minX == 362, "panels make room for the camera")
 
 // MARK: Scrolling
 
@@ -36,6 +38,8 @@ let rows = RowPositions(heights: [10, 20, 30, 40])
 check(rows.total == 100 && rows.row(at: 0) == 0 && rows.row(at: 10) == 1 && rows.row(at: 29.9) == 1 && rows.row(at: 500) == 3, "rows are found by position")
 check(rows.rows(from: 10, to: 35) == 1..<3 && rows.rows(from: 200, to: 300).isEmpty && rows.rows(from: -50, to: 0).isEmpty, "visible rows")
 check(rows.lead(in: 150) == 50 && rows.end(in: 150) == 0 && rows.end(in: 60) == 40 && rows.clamp(70, in: 60) == 40, "short lists sit at the bottom")
+let footed = RowPositions(heights: [10, 20, 30, 40], foot: 8)
+check(footed.total == 108 && footed.end(in: 60) == 48 && footed.lead(in: 150) == 42 && footed.rows(from: 48, to: 108) == 2..<4, "space below the last row")
 check(RowPositions().row(at: 0) == nil && RowPositions().rows(from: 0, to: 10).isEmpty, "an empty list")
 let anchor = ScrollAnchor(keys: ["a", "b", "c", "d"], positions: rows, offset: 15, height: 30)
 let grown = RowPositions(heights: [100, 7, 10, 20, 30, 40])

@@ -86,6 +86,13 @@ final class PanelController: UIViewController, UIGestureRecognizerDelegate {
 
     private func updateSides() {
         let insets = view.safeAreaInsets
+        if insets.left != layout.leftInset || insets.right != layout.rightInset {
+            (layout.leftInset, layout.rightInset) = (insets.left, insets.right)
+            if layout.size != .zero { move(to: layout.offset(at: place)) }
+        }
+        // Only real changes, each of which draws the header again.
+        if model.showsList != layout.leftPinned { model.showsList = layout.leftPinned }
+        if model.showsPeople != layout.rightPinned { model.showsPeople = layout.rightPinned }
         center.sides = UIEdgeInsets(top: 0, left: layout.leftPinned ? 0 : insets.left, bottom: 0, right: layout.rightPinned ? 0 : insets.right)
     }
 

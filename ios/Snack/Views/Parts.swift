@@ -18,6 +18,7 @@ struct Avatar: View {
 /// A line that needs attention, with the buttons the engine offers.
 struct NoticeView: View {
     let notice: Notice
+    var sides = UIEdgeInsets.zero
     let press: (EngineButton) -> Void
 
     var body: some View {
@@ -28,7 +29,7 @@ struct NoticeView: View {
                     ForEach(notice.buttons, id: \.self) { button in
                         Button(button.title) { press(button) }
                             .font(.footnote.weight(.semibold))
-                            .padding(.horizontal, 12).frame(minHeight: 32)
+                            .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 32)
                             .background(Color.raised, in: Capsule())
                     }
                 }
@@ -36,6 +37,7 @@ struct NoticeView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(.leading, sides.left).padding(.trailing, sides.right)
         .background(notice.danger ? Color.danger.opacity(0.28) : Color.strong.opacity(0.3))
     }
 }
