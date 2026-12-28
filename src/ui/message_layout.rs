@@ -4,18 +4,25 @@ use iced::{Element, Event, Length, Rectangle, Size, Vector, mouse};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer, widget::{Operation, Tree}};
 
 pub fn message_layout<'a>(header: Element<'a, Message>, body: Element<'a, Message>,
-    badge: Option<Element<'a, Message>>, inline: bool, header_width: f32) -> Element<'a, Message>
+    badge: Option<Element<'a, Message>>, roomy: bool, header_width: f32) -> Element<'a, Message>
 {
     let mut children = vec![header, body];
     if let Some(badge) = badge { children.push(badge); }
-    Element::new(MessageLayout { children, inline, header_width })
+    Element::new(MessageLayout { children, roomy, header_width })
 }
 
 struct MessageLayout<'a> {
     children: Vec<Element<'a, Message>>,
-    inline: bool,
+    /// Whether every body goes beside its header. If not, one that would take
+    /// more lines there goes below it.
+    roomy: bool,
     header_width: f32,
 }
+
+/// More than one line of text and less than two.
+const ONE_LINE: f32 = 27.0;
+/// Too narrow for any body.
+const MIN_BODY: f32 = 40.0;
 
 impl Widget<Message, iced::Theme, iced::Renderer> for MessageLayout<'_> {
     fn children(&self) -> Vec<Tree> { self.children.iter().map(Tree::new).collect() }
@@ -25,25 +32,34 @@ impl Widget<Message, iced::Theme, iced::Renderer> for MessageLayout<'_> {
     fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
         let width = limits.max().width;
         let child_limits = |width: f32| layout::Limits::new(Size::ZERO, Size::new(width.max(0.0), limits.max().height));
-        let mut header = self.children[0].as_widget_mut().layout(&mut tree.children[0], renderer,
-            &child_limits(if self.inline { self.header_width.min(width) } else { width }));
         let mut badge = self.children.get_mut(2).map(|child|
             child.as_widget_mut().layout(&mut tree.children[2], renderer, &child_limits(width)));
-        let (body_width, body_x, body_y, height_before_body) = if self.inline {
-            let badge_width = badge.as_ref().map_or(0.0, |node| node.size().width + 4.0);
-            (width - header.size().width - 4.0 - badge_width, header.size().width + 4.0, 0.0, 0.0)
+        let badge_width = badge.as_ref().map_or(0.0, |node| node.size().width + 4.0);
+        let mut header = self.children[0].as_widget_mut().layout(&mut tree.children[0], renderer,
+            &child_limits(self.header_width.min(width)));
+        let beside = width - header.size().width - 4.0 - badge_width;
+        // The body is laid out last at the width it gets, as it keeps that.
+        let mut body_height = |width: f32| self.children[1].as_widget_mut()
+            .layout(&mut tree.children[1], renderer, &child_limits(width)).size().height;
+        let inline = self.roomy || beside >= MIN_BODY && {
+            let height = body_height(beside);
+            height < ONE_LINE || height <= body_height(width)
+        };
+        let (body_width, body_x, body_y, height_before_body) = if inline {
+            (beside, header.size().width + 4.0, 0.0, 0.0)
         } else {
+            header = self.children[0].as_widget_mut().layout(&mut tree.children[0], renderer, &child_limits(width));
             let mut y = header.size().height + 2.0;
             if let Some(badge) = &mut badge { badge.move_to_mut((0.0, y)); y += badge.size().height + 2.0; }
             (width, 0.0, y, y)
         };
         let mut body = self.children[1].as_widget_mut().layout(&mut tree.children[1], renderer, &child_limits(body_width));
         body.move_to_mut((body_x, body_y));
-        if self.inline {
+        if inline {
             if let Some(badge) = &mut badge { badge.move_to_mut((width - badge.size().width, 0.0)); }
         }
         header.move_to_mut((0.0, 0.0));
-        let height = if self.inline {
+        let height = if inline {
             header.size().height.max(body.size().height).max(badge.as_ref().map_or(0.0, |node| node.size().height))
         } else { height_before_body + body.size().height };
         // Child order stays fixed across layout modes, preserving focus, cursor

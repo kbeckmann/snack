@@ -11596,6 +11596,47 @@ fn long_unbroken_words_wrap_inside_the_transcript_and_composer() {
 }
 
 #[test]
+fn only_messages_that_need_the_width_go_below_their_name() {
+    use iced::advanced::widget::operation::{Operation, Focusable};
+    #[derive(Default)]
+    struct Bodies(Vec<iced::Rectangle>);
+    impl Operation for Bodies {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) { operate(self); }
+        fn focusable(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle, _state: &mut dyn Focusable) {
+            if id != Some(&iced::widget::Id::new(MESSAGE_INPUT_ID)) { self.0.push(bounds); }
+        }
+    }
+    let long = "a message with quite a few words in it ".repeat(5);
+    let mut s = state();
+    s.chats[0] = chat("alice@example", &["short", &long, "short again"]);
+    // An earlier day's messages show the date, which takes more room.
+    for message in &mut s.chats[0].messages {
+        if let room::message::Message::Chat { received, .. } = message { *received -= chrono::Duration::days(3); }
+    }
+    s.body_editors.clear();
+    s.sync_body_editors();
+    let bodies_at = |width: f32| {
+        let mut widget = crate::ui::chat::view(&s);
+        let mut tree = Tree::new(&widget);
+        let r = renderer();
+        let size = iced::Size::new(width, 600.0);
+        let node = widget.as_widget_mut().layout(&mut tree, &r, &layout::Limits::new(size, size));
+        let mut bodies = Bodies::default();
+        widget.as_widget_mut().operate(&mut tree, Layout::new(&node), &r, &mut bodies);
+        assert_eq!(bodies.0.len(), 3);
+        bodies.0
+    };
+    let wide = bodies_at(1000.0);
+    assert!(wide.iter().all(|body| body.x == wide[0].x && body.x > 145.0), "{wide:?}");
+    let narrow = bodies_at(440.0);
+    assert!(narrow[0].x > 145.0 && narrow[2].x == narrow[0].x, "short messages moved: {narrow:?}");
+    assert!(narrow[1].x < 30.0 && narrow[1].width > narrow[0].width, "{narrow:?}");
+    // With no room beside the name, everything goes below it.
+    let tiny = bodies_at(200.0);
+    assert!(tiny.iter().all(|body| body.x < 30.0), "{tiny:?}");
+}
+
+#[test]
 fn composer_wraps_long_urls_and_stops_growing_at_its_max_height() {
     use iced::advanced::widget::operation::{Operation, Focusable};
     #[derive(Default)]

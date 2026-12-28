@@ -93,6 +93,9 @@ const SPACER_BELOW: u64 = u64::MAX - 1;
 // One entry per transcript row, top to bottom, in the order the view pushes
 // them: a stable key (for the keyed column and the height cache) and an
 // estimated height for rows that have not been laid out at this width yet.
+/// The width of a message's time, which has a date unless it is from today.
+fn time_width(today: bool) -> f32 { if today { 65.0 } else { 145.0 } }
+
 fn row_plan(msgs: &[RoomMessage], has_older: bool, read_marker: Option<usize>, history_markers: &[usize],
     width: f32, nick_width: f32, previews: &HashMap<String, Preview>) -> Vec<(u64, f32)>
 {
@@ -111,6 +114,7 @@ fn row_plan(msgs: &[RoomMessage], has_older: bool, read_marker: Option<usize>, h
     // Rough metrics of the 14 px transcript font, for estimates only.
     let line = 18.0;
     let char_width = 7.8;
+    let today = chrono::Local::now().date_naive();
     let mut rows = Vec::with_capacity(msgs.len() + 3);
     if has_older { rows.push((hash(&|h| "older-hint".hash(h)), 22.0)); }
     for (i, m) in msgs.iter().enumerate() {
@@ -122,11 +126,15 @@ fn row_plan(msgs: &[RoomMessage], has_older: bool, read_marker: Option<usize>, h
         if history_markers.contains(&i) { rows.push((unique(hash(&|h| ("history-divider", message_key).hash(h)), i), 15.0)); }
         if read_marker == Some(i) && !history_markers.contains(&i) { rows.push((unique(hash(&|h| ("read-divider", message_key).hash(h)), i), 15.0)); }
         let estimate = match m {
-            RoomMessage::Chat { body, .. } => {
-                let beside = width - nick_width - 85.0;
-                let (available, header) = if beside >= width * 0.55 { (beside, 0.0) } else { (width, line) };
-                let per_line = (available / char_width).max(8.0);
-                let lines: f32 = body.split('\n').map(|text| (text.chars().count() as f32 / per_line).ceil().max(1.0)).sum();
+            RoomMessage::Chat { body, received, .. } => {
+                let beside = width - nick_width - 20.0 - time_width(received.with_timezone(&chrono::Local).date_naive() == today);
+                let count = |available: f32| -> f32 {
+                    let per_line = (available / char_width).max(8.0);
+                    body.split('\n').map(|text| (text.chars().count() as f32 / per_line).ceil().max(1.0)).sum()
+                };
+                // As in ui::message_layout.
+                let (mut lines, below, mut header) = (count(beside), count(width), 0.0);
+                if beside < width * 0.55 && below < lines { (lines, header) = (below, line); }
                 let images: f32 = thumbnails(body, previews).iter().map(|(_, _, _, h)| h + 4.0).sum();
                 8.0 + header + lines * line + images
             }
@@ -334,7 +342,7 @@ fn render_messages_at_width<'a>(
                 let time_color = Color::from_rgb(0.40, 0.44, 0.50);
                 let nick_color = Color::from_rgb(0.60, 0.64, 0.70);
 
-                let time_width = if local_time.date_naive() == today { 65.0 } else { 145.0 };
+                let time_width = time_width(local_time.date_naive() == today);
                 let time_label = text(timestamp).size(14).color(time_color)
                     .width(Length::Fixed(time_width));
                 let nick_label = text(format!("{}: ", crate::room::message::sender_label(from))).size(14)
@@ -506,7 +514,7 @@ fn render_messages_at_width<'a>(
                 let time_color = Color::from_rgb(0.40, 0.44, 0.50);
                 let event_color = Color::from_rgb(0.50, 0.54, 0.60);
 
-                let time_width = if local_time.date_naive() == today { 65.0 } else { 145.0 };
+                let time_width = time_width(local_time.date_naive() == today);
                 let time_label = text(timestamp).size(14).color(time_color)
                     .width(Length::Fixed(time_width));
 
@@ -1163,7 +1171,8 @@ mod tests
                         widget.as_widget_mut().operate(&mut tree, Layout::new(&node), &renderer, &mut bounds);
                         assert_eq!(bounds.editors.len(), 2);
                         for editor in bounds.editors {
-                            assert!(editor.width >= width / 2.0, "nick_bytes={} width={width} old={old} status={status:?}: body width {}", nick.len(), editor.width);
+                            // Less is fine for a body that fits on one line.
+                            assert!(editor.width >= width / 2.0 || editor.height < 27.0, "nick_bytes={} width={width} old={old} status={status:?}: body width {}", nick.len(), editor.width);
                             assert!(editor.x >= 0.0 && editor.x + editor.width <= width);
                         }
                         assert_eq!(bounds.names.len(), 2);
