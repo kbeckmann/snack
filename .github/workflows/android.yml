@@ -1,18 +1,7 @@
 name: Android app
 
+# Only runs as part of a release, which adds what this builds.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'android/**'
-      - '!**.md'
-      - 'src/**'
-      - 'vendor/**'
-      - 'include/**'
-      - 'build.rs'
-      - 'Cargo.*'
-      - '.github/workflows/android.yml'
-  # The release adds what this builds.
   workflow_call:
 
 permissions:

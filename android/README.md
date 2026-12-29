@@ -100,7 +100,7 @@ as in `Cargo.toml`.
 
 ## Builds on GitHub
 
-`.github/workflows/android.yml` builds a release APK when code on `main` changes, and for releases. For
+`.github/workflows/android.yml` builds the APK, only for releases. For
 updates to install over each other it needs your key, as two secrets in the repository's settings
 (Secrets and variables > Actions):
 
