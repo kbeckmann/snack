@@ -45,9 +45,9 @@ The easy one, and a free Apple ID is enough.
 5. With a free Apple ID, the first start is refused. Allow it under Settings > General > VPN &
    Device Management.
 
-### The `.ipa` from the Releases page
+### An unsigned `.ipa`
 
-It is not signed. Signing it needs a Mac with Xcode, a certificate, and a provisioning profile for
+Releases have none; [GitHub can build one](#simulator-and-github). Signing it needs a Mac with Xcode, a certificate, and a provisioning profile for
 your bundle identifier that names your phone. With a paid account you make the profile on
 developer.apple.com; with a free one Xcode makes it when you run any app with that identifier.
 These steps are not tested yet:
@@ -68,8 +68,9 @@ xcrun devicectl device install app --device <your phone> Payload/Snack.app
 
 For a simulator, first `rustup target add aarch64-apple-ios-sim`.
 
-`.github/workflows/ios.yml` builds an unsigned `.ipa` after each release and adds it there, or by
-hand: Actions > iOS app > Run workflow. GitHub sometimes has no Mac free; then run it again.
+`.github/workflows/ios.yml` builds an unsigned `.ipa`, only when started by hand: Actions >
+iOS app > Run workflow. The file is on the page of that run, in a zip. GitHub sometimes has no Mac
+free; then run it again.
 
 ## Test
 

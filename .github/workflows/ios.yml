@@ -1,12 +1,8 @@
 name: iOS app
 
-# GitHub often has no Mac free and then fails the job. So this is not part of
-# other builds: it runs by hand, and adds its file to a release once that is out.
+# Only runs by hand: GitHub often has no Mac free and then fails the job.
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: [Release]
-    types: [completed]
 
 permissions:
   contents: read
@@ -18,13 +14,11 @@ env:
 jobs:
   # Not signed, which needs an Apple account: to install it, sign it yourself.
   build:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
       - name: Install the Rust target
@@ -51,20 +45,3 @@ jobs:
           name: snack-ios-unsigned
           path: snack-ios-unsigned.ipa
           if-no-files-found: error
-
-  attach:
-    if: github.event_name == 'workflow_run'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: snack-ios-unsigned
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          # The tag the release was made from.
-          tag_name: ${{ github.event.workflow_run.head_branch }}
-          files: snack-ios-unsigned.ipa
