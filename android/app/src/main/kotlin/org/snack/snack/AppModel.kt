@@ -9,6 +9,7 @@ import org.snack.snack.chat.ScrollAnchor
 import org.snack.snack.engine.*
 import org.snack.snack.phone.Alerts
 import org.snack.snack.phone.Phone
+import org.snack.snack.phone.StayConnected
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -66,6 +67,23 @@ class AppModel(private val app: Application) {
     /** A conversation to open as soon as it is there: rooms have to be joined
      * first. Its alert started the app, or it was open when the system ended it. */
     private var wanted: Pair<String, Long>? = null
+
+    val isRunning get() = engine != null
+
+    /** Whether to stay connected while the app is not in use. */
+    var staysConnected
+        get() = StayConnected.isWanted(app)
+        set(value) { StayConnected.want(app, value); updateStay() }
+
+    /** Starts, stops or updates the service that keeps the connection. */
+    fun updateStay() {
+        val loggedOut = engine == null || session.phase == Session.Phase.LOGIN && !session.login.unlocking
+        when {
+            !staysConnected || loggedOut -> StayConnected.stop(app)
+            session.phase == Session.Phase.CONNECTED -> StayConnected.start(app)
+        }
+        StayConnected.running?.show(session.reconnecting)
+    }
 
     fun start() {
         if (engine != null) return
@@ -136,6 +154,7 @@ class AppModel(private val app: Application) {
                 session = event.session
                 // Alerts of an account that is logged out are nobody's business.
                 if (old == Session.Phase.CONNECTED && session.phase == Session.Phase.LOGIN) alerts.clearAll()
+                updateStay()
                 screen?.changed(Part.SESSION)
                 if (old != session.phase) openWanted()
             }
@@ -165,6 +184,7 @@ class AppModel(private val app: Application) {
         stopped = error ?: "Snack has stopped."
         session = Session()
         draft.reset()
+        updateStay()
         screen?.changed(Part.SESSION)
     }
 }

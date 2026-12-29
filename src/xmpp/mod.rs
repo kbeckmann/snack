@@ -34,7 +34,9 @@ const SUSPEND_SLACK: Duration = Duration::from_secs(5);
 /// peer kept sending while we slept, so its TCP retransmissions are backed off
 /// and its stream-management requests went unanswered: stanzas we send may be
 /// delivered while every reply (echoes, acknowledgements) stalls for minutes.
-const SUSPEND_RECONNECT: Duration = Duration::from_secs(60);
+/// Not on Android: a sleeping phone still gets packets and wakes up for them,
+/// so the session is fine, and replacing it at every wake would join all rooms.
+const SUSPEND_RECONNECT: Duration = if cfg!(target_os = "android") { Duration::MAX } else { Duration::from_secs(60) };
 
 /// Notices system sleep. The monotonic clock (and every tokio timer) stops
 /// while macOS sleeps, so keep-alive intervals cannot see the gap; the

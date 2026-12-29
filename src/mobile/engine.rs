@@ -294,10 +294,10 @@ impl Engine {
     }
 
     fn publish(&mut self) {
-        // Nothing is drawn in the background; coming back publishes again.
-        if !self.foreground && !self.stopping { return; }
         let session = model::session(&self.state);
         self.show(Kind::Session, session);
+        // Nothing else is drawn in the background; coming back publishes again.
+        if !self.foreground && !self.stopping { return; }
         let sidebar = model::sidebar(&self.state);
         self.show(Kind::Sidebar, sidebar);
 

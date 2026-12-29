@@ -152,8 +152,8 @@ typed since. After `send`, wait for it before accepting more text.
 
 ### Life in the background
 
-Send `background` when the app leaves the screen: the engine saves, stops publishing and alerts for
-new messages. Send `pause` shortly before the system stops the app: it disconnects and stays offline.
+Send `background` when the app leaves the screen: the engine saves, publishes only `session` and
+alerts for new messages. Send `pause` shortly before the system stops the app: it disconnects and stays offline.
 `foreground` connects again, or checks the connection after a short absence. `network` checks it after
 a change of network.
 

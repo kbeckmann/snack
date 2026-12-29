@@ -163,7 +163,9 @@ AndroidX or a second way for each.
 ## Privacy
 
 - Permissions: `INTERNET`, `ACCESS_NETWORK_STATE` (connect again after a change of network),
-  `POST_NOTIFICATIONS` (asked once, after the first login).
+  `POST_NOTIFICATIONS` (asked once, after the first login). To stay connected: `FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_SPECIAL_USE`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK` and
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (asked once).
 - The password is encrypted with a key in the phone's Keystore. History, settings and password are
   in no backup and do not move to a new phone.
 - Other apps can open Snack, and nothing else. A shared image can be read by the app you pick.
@@ -179,14 +181,20 @@ AndroidX or a second way for each.
 - Back closes what is on top, then goes to the conversations, then leaves.
 - `@` in the text field completes a nickname; again for the next one. On a hardware keyboard:
   Return sends, Shift-Return starts a line, Tab completes.
-- In the background Snack stays connected for 8 seconds (20 before Android 14), then disconnects
-  properly. Android freezes apps soon after that. It reconnects and catches up when opened again.
+- Snack stays connected in the background, so direct messages and mentions alert. It also starts
+  again after a restart of the phone, if the login is saved. Android shows a silent notification
+  for it, which you can hide in the system's settings (category "Connection"). Every 15 minutes or
+  so it checks the connection, as a sleeping phone does not notice when it is lost.
+- Allow "run in background" when asked, or Android may cut the connection of a sleeping phone. Some
+  makers have more battery settings that stop apps.
+- To save battery, turn off **Stay Connected** in the account menu. Snack then disconnects 8 seconds
+  after you leave it (20 before Android 14), and catches up when opened again.
 - Images are in the cache folder, at most 200 MB. Android may empty it.
 - Messages over 60 lines are cut and open in full in a window.
 
 ## Limits
 
-- No alerts while the app is not in use, see below.
+- After "Force stop", or if the server refuses the login, no alerts until Snack is opened again.
 - **Servers in the local network do not work on Android 17 and newer.** Apps need the permission
   `ACCESS_LOCAL_NETWORK` there, and Snack does not ask for it; connections time out. This also stops
   image links from reaching devices at home. If your server is at home, add the permission to the
@@ -197,7 +205,8 @@ AndroidX or a second way for each.
 
 ## What push would need
 
-Android stops the app, so something else has to wake it:
+Staying connected needs no push. With push the phone could sleep more, but something else has to
+wake the app:
 
 - Google's service (FCM), with a Google project and Google's closed library, or UnifiedPush, with a
   distributor app the user picks. UnifiedPush fits Snack better and needs no library.
@@ -205,6 +214,3 @@ Android stops the app, so something else has to wake it:
 - an XMPP server with XEP-0357 (Prosody `mod_cloud_notify`, ejabberd `mod_push`)
 - XEP-0357 in the engine: register the address after login, disable it at logout
 - a receiver in the app that connects for a moment, fetches the message and shows it
-
-The other way is a foreground service that keeps the connection. It costs battery and always shows
-a notification, and Android limits which kinds may run for long.

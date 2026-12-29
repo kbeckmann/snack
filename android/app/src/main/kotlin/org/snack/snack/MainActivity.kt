@@ -33,6 +33,7 @@ import org.snack.snack.images.ImageViewer
 import org.snack.snack.panels.PanelLayout.Place
 import org.snack.snack.panels.PanelView
 import org.snack.snack.phone.Alerts
+import org.snack.snack.phone.StayConnected
 import org.snack.snack.ui.*
 
 /** The app's only screen: the login or the three panels, and an image above them. */
@@ -178,13 +179,20 @@ class MainActivity : Activity(), AppModel.Screen, MessageActions {
         askToNotify()
     }
 
-    /** Once, when there is something to be told about. */
+    /** Once, when there is something to be told about: first whether to alert,
+     * then whether to run for it. */
     private fun askToNotify() {
-        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         val settings = getSharedPreferences("app", MODE_PRIVATE)
-        if (settings.getBoolean(ASKED, false)) return
+        if (Build.VERSION.SDK_INT < 33 || settings.getBoolean(ASKED, false) ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return StayConnected.askToRun(this)
         settings.edit().putBoolean(ASKED, true).apply()
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        // Who wants no alerts need not run for them.
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) StayConnected.askToRun(this)
     }
 
     override fun transcriptChanged() { chat?.transcriptChanged() }

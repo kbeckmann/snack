@@ -218,11 +218,12 @@ fn only_changes_are_published() {
         assert_eq!(segments[0].encode(), "[0,2]");
         assert!(events(Kind::Sidebar).is_empty() && events(Kind::Members).is_empty());
 
-        // Nothing in the background, everything that changed afterwards.
+        // Only the connection in the background, everything that changed afterwards.
         engine.act(Action::Background);
+        engine.state.reconnecting = true;
         engine.state.rooms[0].messages.push(chat(3, "alice", "three", NOON));
         engine.publish();
-        assert!(events(Kind::Transcript).is_empty());
+        assert_eq!((events(Kind::Transcript).len(), events(Kind::Session).len()), (0, 1));
         engine.act(Action::Foreground { away_ms: 5 });
         engine.publish();
         assert_eq!(events(Kind::Transcript).len(), 1);

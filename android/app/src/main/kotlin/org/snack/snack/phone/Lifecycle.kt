@@ -13,20 +13,25 @@ import android.os.SystemClock
 import org.snack.snack.AppModel
 
 /** Tells the engine what the system does to the app: it is stopped soon after
- * it leaves the screen, and networks come and go. */
+ * it leaves the screen, unless StayConnected runs, and networks come and go. */
 class Lifecycle(private val context: Context, private val model: AppModel) {
     private val main = Handler(Looper.getMainLooper())
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private var network: Network? = null
     private var left = 0L
-    private val pause = Runnable { model.send("pause") }
+    /** Whether the engine was told to disconnect. */
+    private var paused = false
+    private val pause = Runnable { paused = true; model.send("pause") }
 
     fun start() {
         // The first report is how things are, not a change.
         network = connectivity.activeNetwork
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(new: Network) {
-                if (new != network) model.send("network")
+                if (new != network) {
+                    if (StayConnected.running != null) StayConnected.keepAwake(context)
+                    model.send("network")
+                }
                 network = new
             }
 
@@ -49,6 +54,21 @@ class Lifecycle(private val context: Context, private val model: AppModel) {
         if (left != 0L) return
         left = SystemClock.elapsedRealtime()
         model.send("background")
+        if (StayConnected.running == null) planPause()
+    }
+
+    /** The service started the app, or it runs along with it already. */
+    fun startedWithoutScreen() {
+        if (model.isRunning) return
+        model.start()
+        enteredBackground()
+    }
+
+    /** Nothing keeps the app alive any more. */
+    fun stayEnded() { if (left != 0L && !paused) planPause() }
+
+    private fun planPause() {
+        main.removeCallbacks(pause)
         // Until then messages still arrive and can alert. Then the connection is
         // closed properly, instead of leaving the server with a dead one: from
         // version 14 on, Android freezes an app after ten seconds.
@@ -58,8 +78,11 @@ class Lifecycle(private val context: Context, private val model: AppModel) {
     fun enteredForeground() {
         main.removeCallbacks(pause)
         if (left == 0L) return
-        val away = SystemClock.elapsedRealtime() - left
+        // A connection that was kept only has to be checked.
+        val away = if (StayConnected.running != null && !paused) 0 else SystemClock.elapsedRealtime() - left
         left = 0
+        paused = false
         model.send("foreground", "away_ms" to away)
+        model.updateStay()
     }
 }

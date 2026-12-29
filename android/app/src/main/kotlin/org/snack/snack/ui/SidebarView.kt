@@ -20,6 +20,7 @@ import org.snack.snack.AppModel
 import org.snack.snack.R
 import org.snack.snack.chat.Times
 import org.snack.snack.engine.Sidebar
+import org.snack.snack.phone.StayConnected
 
 /** A list without lines, whose rows show touches themselves. */
 fun plainList(context: Context) = ListView(context).apply {
@@ -153,6 +154,11 @@ class SidebarView(context: Context, private val model: AppModel, private val joi
             menu.add(model.session.jid).isEnabled = false
             fun item(title: String, action: () -> Unit) { menu.add(Menu.NONE, Menu.NONE, Menu.NONE, title).setOnMenuItemClickListener { action(); true } }
             if (model.session.reconnecting) item("Reconnect Now") { model.send("reconnect") }
+            menu.add("Stay Connected").setCheckable(true).setChecked(model.staysConnected).setOnMenuItemClickListener {
+                model.staysConnected = !model.staysConnected
+                StayConnected.askToRun(context, again = true)
+                true
+            }
             item("Log Out") { model.send("disconnect") }
             item("Log Out and Forget Password") {
                 ask("Forget the saved password on this device?", "Log Out and Forget") {
